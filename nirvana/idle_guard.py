@@ -25,9 +25,9 @@ from nirvana.registry import state_path
 STATE_NAME = "idle_guard.json"
 FLOOR_PCT = 0.20       # alt esik: bunun altinda "idle" sayilma riski
 CEIL_PCT = 0.60        # ust esik: watchdog tavanina (0.85) yaklasmadan dur
-BURST_SECONDS = 20     # tek burst suresi (systemd TimeoutStartSec=90 icinde)
-BURST_WORKERS = 1      # 2 OCPU'da load ~0.5 hedefi: tek worker + kisa burst
-MEM_TOUCH_MB = 256     # sabit bellek dokunusu
+BURST_SECONDS = 45     # tek burst suresi (systemd TimeoutStartSec=90 icinde)
+BURST_WORKERS = 2      # 2 OCPU'da load ~1.0 hedefi: 2 worker + kisa burst
+MEM_TOUCH_MB = 128     # sabit bellek dokunusu (swap baskisi yok)
 
 
 def _now_iso() -> str:

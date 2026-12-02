@@ -54,6 +54,7 @@ RUNNERS = {
     "supply_guard": "nirvana.supply_guard",
     "keepalive_guard": "nirvana.keepalive_guard",
     "idle_guard": "nirvana.idle_guard",
+    "anti_idle_guardian": "nirvana.anti_idle_guardian",
     "local_fuel": "nirvana.local_fuel",
     "job_watchdog": "nirvana.job_watchdog",
     "sentinel": "nirvana.sentinel",
@@ -91,6 +92,9 @@ def main(argv: list[str] | None = None) -> int:
         kwargs = {"dry_run": args.no_notify}  # watchdog hiçbir koşulda Telegram'a bildirim atmaz
     elif args.module == "idle_guard":
         # idle_guard de Telegram'a bildirim atmaz (10 dakikada bir gürültü olurdu).
+        kwargs = {"dry_run": args.no_notify}
+    elif args.module == "anti_idle_guardian":
+        # anti_idle_guardian da Telegram'a bildirim atmaz (3 dakikada bir gürültü olurdu).
         kwargs = {"dry_run": args.no_notify}
     elif args.module == "local_fuel":
         # --self-test: ağ ve DB yazımı olmadan kuru çalışma (canlı besleme için

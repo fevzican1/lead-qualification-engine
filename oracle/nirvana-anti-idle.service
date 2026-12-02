@@ -1,0 +1,16 @@
+[Unit]
+Description=Nirvana Lane AN — anti_idle_guardian (OCI Always-Free ikincil idle korumasi, 3 dk)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/devsolve
+EnvironmentFile=-/opt/devsolve/.env
+ExecStart=/opt/devsolve/.venv/bin/python -m nirvana.runner anti_idle_guardian
+# Sentetik yuk EN DUSUK oncelik: gercek is (satis botu, teslimat) asla gecikmez.
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=10
+MemoryMax=256M
+TimeoutStartSec=90
