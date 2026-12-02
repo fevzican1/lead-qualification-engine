@@ -288,6 +288,13 @@ nirvana:
       entrypoint: "python -m nirvana.runner idle_guard"
       description: "OCI Always-Free idle geri alim korumasi: CPU/bellek alt esigin (%20) altina duserse Nice=19 hafif sentetik yuk uretir; watchdog tavani (%85) korunur. Telegram bildirimi YOK."
       heavy: false
+    anti_idle_guardian:
+      host: oracle
+      letter: AO
+      schedule: "*/3 * * * *"
+      entrypoint: "python -m nirvana.runner anti_idle_guardian"
+      description: "OCI Always-Free ikincil idle korumasi: 3 dk'da bir Nice=19 coklu CPU burst + ag keepalive; idle_guard'i donuklestirerek sunucu silinmesini engeller."
+      heavy: false
     local_fuel:
       host: oracle
       letter: AN
