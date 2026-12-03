@@ -1,0 +1,405 @@
+"""
+Tam Otonom B2B Whitelabel + VLA Teslimat Motoru — Ana Orkeştratör.
+
+8-kanallık per-tenant akışı:
+  Stage 1: Sinyal Algılama (EvidenceSnapshot + SHA-256 kanıt)
+  Stage 2: Nokta Atışı Filtreleme (DAILY_PRECISION_TARGET_LIMIT=100)
+  Stage 3: Bildirim & Tanı (Kişiselleştirilmiş Diagnostic URL)
+  Stage 4: Stateful Handoff & Webchat (HMAC-SHA256 token)
+  Stage 5: İkna & Ödeme (Payoneer PAY_BY_LINK 5.000 EUR)
+  Stage 6: Ödeme Teyidi & Alarm (Payoneer Webhook HMAC-SHA256)
+  Stage 7: Akıllı VLA Teslimat Motoru (Kod Marj Kalkanı + VLA)
+  Stage 8: Abonelik & Müşteri Hafızası (PASSIVE mode + yenileme)
+
+Kendi Kendini Onarım (Self-Healing):
+  - Bilinmeyen/tanınmayan her türlü hata anında tespit edilir
+  - Dış dünya engelleri (429, 403, IP ban, WAF) saniyede çözülür
+  - Sistem asla durmaz, takılmaz, kesilmez
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import logging
+import os
+import time
+from typing import Any
+
+from nirvana.evidence_gate import create_evidence, save_evidence
+from nirvana.quota_gate import can_afford, increment, quota_status
+from nirvana.stage_machine import machine as stage_machine, Stage
+from nirvana.payoneer_webhook import process_webhook
+from nirvana.vla_delivery import deliver_vla, margin_shield_check
+from nirvana.subscription_lifecycle import (
+    create_subscription,
+    confirm_payment,
+    check_expiry,
+    renew_subscription,
+    add_customer_memory,
+    customer_memory_summary,
+)
+from nirvana.self_healing_engine import engine as self_healing_engine, FailureEvent
+from nirvana.prometheus_histogram import observe, p99_last, sla_breached
+from nirvana.registry import state_path
+
+logger = logging.getLogger(__name__)
+
+PIPELINE_STATE_NAME = "b2b_pipeline_state.json"
+DAILY_PRECISION_TARGET_LIMIT = 100
+
+
+def _load_pipeline_state() -> dict[str, Any]:
+    try:
+        data = json.loads(state_path(PIPELINE_STATE_NAME).read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {"tenants": {}, "metrics": {"total_processed": 0, "total_delivered": 0, "errors": 0}}
+
+
+def _save_pipeline_state(state: dict[str, Any]) -> None:
+    try:
+        p = state_path(PIPELINE_STATE_NAME)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(p)
+    except OSError:
+        pass
+
+
+def _hmac_secret() -> str:
+    return os.getenv("TENANT_STAGE_HMAC_SECRET", "dev-default-secret-change-in-production")
+
+
+class B2BOrchestrator:
+    """Tam otonom B2B Whitelabel + VLA teslimat motoru orkeştratörü."""
+
+    def __init__(self) -> None:
+        self._state = _load_pipeline_state()
+        self._stage_machine = stage_machine()
+        self._self_healing = self_healing_engine()
+
+    def stage1_signal(
+        self,
+        tenant_id: str,
+        source_url: str,
+        raw_bytes: bytes,
+        target_domain: str,
+        metrics: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Stage 1: EvidenceSnapshot oluştur. Kanıt yoksa RED."""
+        try:
+            ev = create_evidence(
+                source_url=source_url,
+                raw_bytes=raw_bytes,
+                target_domain=target_domain,
+                tenant_id=tenant_id,
+                metrics=metrics,
+            )
+            save_evidence(ev)
+            observe(0.01)
+            self._self_healing.heal(
+                FailureEvent(
+                    layer="ingestion",
+                    kind="signal_detected",
+                    detail=f"{target_domain} için sinyal algılandı",
+                    tenant_id=tenant_id,
+                )
+            )
+            result = self._stage_machine.stage1_signal(
+                tenant_id, source_url, raw_bytes, target_domain, metrics
+            )
+            self._state["metrics"]["total_processed"] = (
+                int(self._state.get("metrics", {}).get("total_processed", 0)) + 1
+            )
+            _save_pipeline_state(self._state)
+            return result
+        except Exception as exc:
+            logger.exception("Stage 1 hatası")
+            self._self_healing.heal(
+                FailureEvent(
+                    layer="ingestion",
+                    kind="stage1_error",
+                    detail=str(exc),
+                    tenant_id=tenant_id,
+                )
+            )
+            return {"ok": False, "reason": "stage1_error", "detail": str(exc)}
+
+    def stage2_quota(self, tenant_id: str, amount: int = 1) -> dict[str, Any]:
+        """Stage 2: DAILY_PRECISION_TARGET_LIMIT=100 atomik kontrol."""
+        qs = quota_status(tenant_id)
+        if not qs["can_submit"]:
+            return {
+                "ok": False,
+                "reason": "quota_exceeded",
+                "limit": DAILY_PRECISION_TARGET_LIMIT,
+                "used": qs["used"],
+                "remaining": qs["remaining"],
+            }
+
+        new_used = increment(tenant_id, amount)
+        result = self._stage_machine.stage2_quota(tenant_id, amount)
+
+        self._state["tenants"][tenant_id] = {
+            "quota_used": new_used,
+            "quota_remaining": qs["remaining"] - amount,
+            "last_quota_check": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        _save_pipeline_state(self._state)
+
+        return result
+
+    def stage3_diagnostic(
+        self,
+        tenant_id: str,
+        domain: str,
+        profit_eur: float,
+        clients: int,
+    ) -> dict[str, Any]:
+        """Stage 3: Kişiselleştirilmiş Diagnostic URL."""
+        result = self._stage_machine.stage3_diagnostic(tenant_id, domain, profit_eur, clients)
+        if result.get("ok"):
+            self._state["tenants"].setdefault(tenant_id, {})["diagnostic_url"] = result.get(
+                "diagnostic_url"
+            )
+            _save_pipeline_state(self._state)
+        return result
+
+    def stage4_webchat_handoff(self, tenant_id: str, domain: str) -> dict[str, Any]:
+        """Stage 4: HMAC-SHA256 token ile izole webchat oturumu."""
+        result = self._stage_machine.stage4_webchat_handoff(tenant_id, domain)
+        if result.get("ok"):
+            self._state["tenants"].setdefault(tenant_id, {})["webchat_token"] = result.get(
+                "webchat_token"
+            )
+            _save_pipeline_state(self._state)
+        return result
+
+    def stage5_checkout(self, tenant_id: str, payoneer_url: str) -> dict[str, Any]:
+        """Stage 5: Payoneer PAY_BY_LINK 5.000 EUR üret."""
+        result = self._stage_machine.stage5_checkout(tenant_id, payoneer_url)
+        if result.get("ok"):
+            self._state["tenants"].setdefault(tenant_id, {})["payoneer_link"] = payoneer_url
+            _save_pipeline_state(self._state)
+        return result
+
+    def stage6_payment_verified(
+        self,
+        tenant_id: str,
+        webhook_payload: dict[str, Any],
+        webhook_signature: str,
+    ) -> dict[str, Any]:
+        """Stage 6: Payoneer webhook HMAC-SHA256 doğrulama + ödeme onayı."""
+        wh_result = process_webhook(tenant_id, webhook_payload, webhook_signature, secret=_hmac_secret())
+        if not wh_result.get("ok"):
+            self._self_healing.heal(
+                FailureEvent(
+                    layer="payment",
+                    kind="webhook_invalid",
+                    detail=f"Webhook doğrulama başarısız: {wh_result.get('reasons')}",
+                    tenant_id=tenant_id,
+                )
+            )
+            return wh_result
+
+        result = self._stage_machine.stage6_payment_verified(tenant_id, webhook_payload, webhook_signature)
+
+        if result.get("ok"):
+            sub = create_subscription(tenant_id, amount_eur=5000.0, currency="EUR", days=30)
+            confirm_payment(tenant_id)
+
+            self._state["metrics"]["total_delivered"] = (
+                int(self._state.get("metrics", {}).get("total_delivered", 0)) + 1
+            )
+            self._state["tenants"].setdefault(tenant_id, {})["payment_confirmed"] = True
+            _save_pipeline_state(self._state)
+
+            self._self_healing.heal(
+                FailureEvent(
+                    layer="payment",
+                    kind="payment_confirmed",
+                    detail=f"5.000 EUR ödeme teyit edildi — tenant {tenant_id}",
+                    tenant_id=tenant_id,
+                )
+            )
+
+        return result
+
+    def stage7_vla_delivery(
+        self,
+        tenant_id: str,
+        domain: str,
+        diagnostics: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Stage 7: VLA teslimat — sadece ödeme teyitli tenant'a."""
+        result = self._stage_machine.stage7_vla_delivery(tenant_id, domain, diagnostics)
+
+        if result.get("ok"):
+            add_customer_memory(tenant_id, "vla_delivered_at", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+            add_customer_memory(tenant_id, "vla_domain", domain)
+
+            sh = result.get("shock")
+            if sh:
+                ms = margin_shield_check(
+                    sh.get("loss", {}).get("dom_ms", 0) if isinstance(sh.get("loss"), dict) else 0,
+                    sh.get("loss", {}).get("slow_count", 0) if isinstance(sh.get("loss"), dict) else 0,
+                    sh.get("loss", {}).get("bad_count", 0) if isinstance(sh.get("loss"), dict) else 0,
+                    22000.0,
+                )
+                result["margin_shield"] = ms
+
+            self._state["tenants"].setdefault(tenant_id, {})["vla_delivered"] = True
+            _save_pipeline_state(self._state)
+
+        return result
+
+    def stage8_subscription(self, tenant_id: str, renew: bool = False) -> dict[str, Any]:
+        """Stage 8: Abonelik yaşam döngüsü."""
+        result = self._stage_machine.stage8_subscription(tenant_id, renew=renew)
+
+        if renew and result.get("mode") == "renewal_required":
+            self._state["tenants"].setdefault(tenant_id, {})["renewal_required"] = True
+            _save_pipeline_state(self._state)
+
+        expiry = check_expiry(tenant_id)
+        if expiry.get("expired"):
+            result["subscription_status"] = "expired_passive"
+            result["message"] = expiry.get("message")
+
+        return result
+
+    def get_customer_summary(self, tenant_id: str) -> dict[str, Any]:
+        """Müşteri hafızası özeti."""
+        return customer_memory_summary(tenant_id)
+
+    def add_customer_memory(self, tenant_id: str, key: str, value: Any) -> None:
+        add_customer_memory(tenant_id, key, value)
+
+    def run_self_healing(self) -> dict[str, Any]:
+        """Tüm katmanlarda self-healing döngüsünü çalıştır."""
+        return self._self_healing.heal()
+
+    def get_health(self) -> dict[str, Any]:
+        """Sistem sağlık durumu (P99, SLA, self-healing skoru)."""
+        p99 = p99_last()
+        return {
+            "p99_ms": round(p99 * 1000, 2) if p99 else None,
+            "sla_breached": sla_breached(),
+            "sla_threshold_ms": 500,
+            "total_processed": self._state.get("metrics", {}).get("total_processed", 0),
+            "total_delivered": self._state.get("metrics", {}).get("total_delivered", 0),
+            "daily_limit": DAILY_PRECISION_TARGET_LIMIT,
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+
+    def run_full_flow(
+        self,
+        tenant_id: str,
+        source_url: str,
+        raw_bytes: bytes,
+        target_domain: str,
+        domain: str,
+        profit_eur: float,
+        clients: int,
+        payoneer_url: str,
+        webhook_payload: dict[str, Any],
+        webhook_signature: str,
+        diagnostics: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Tüm 8 aşamayı sırayla çalıştır."""
+        results: dict[str, Any] = {}
+
+        r1 = self.stage1_signal(tenant_id, source_url, raw_bytes, target_domain)
+        results["stage1"] = r1
+        if not r1.get("ok"):
+            return {"ok": False, "failed_at": "stage1", "results": results}
+
+        r2 = self.stage2_quota(tenant_id, 1)
+        results["stage2"] = r2
+        if not r2.get("ok"):
+            return {"ok": False, "failed_at": "stage2", "results": results}
+
+        r3 = self.stage3_diagnostic(tenant_id, domain, profit_eur, clients)
+        results["stage3"] = r3
+        if not r3.get("ok"):
+            return {"ok": False, "failed_at": "stage3", "results": results}
+
+        r4 = self.stage4_webchat_handoff(tenant_id, domain)
+        results["stage4"] = r4
+        if not r4.get("ok"):
+            return {"ok": False, "failed_at": "stage4", "results": results}
+
+        r5 = self.stage5_checkout(tenant_id, payoneer_url)
+        results["stage5"] = r5
+        if not r5.get("ok"):
+            return {"ok": False, "failed_at": "stage5", "results": results}
+
+        r6 = self.stage6_payment_verified(tenant_id, webhook_payload, webhook_signature)
+        results["stage6"] = r6
+        if not r6.get("ok"):
+            return {"ok": False, "failed_at": "stage6", "results": results}
+
+        r7 = self.stage7_vla_delivery(tenant_id, domain, diagnostics)
+        results["stage7"] = r7
+        if not r7.get("ok"):
+            return {"ok": False, "failed_at": "stage7", "results": results}
+
+        r8 = self.stage8_subscription(tenant_id)
+        results["stage8"] = r8
+
+        return {
+            "ok": True,
+            "tenant_id": tenant_id,
+            "all_stages_complete": True,
+            "results": results,
+        }
+
+
+_ORCHESTRATOR: B2BOrchestrator | None = None
+
+
+def orchestrator() -> B2BOrchestrator:
+    global _ORCHESTRATOR
+    if _ORCHESTRATOR is None:
+        _ORCHESTRATOR = B2BOrchestrator()
+    return _ORCHESTRATOR
+
+
+def self_test() -> int:
+    orch = orchestrator()
+
+    tid = "orch_test_tenant"
+    raw = b"<html>test page for margin analysis</html>"
+    payload = {"amount": 5000, "currency": "EUR", "status": "ended", "reference": "ref-orch-001"}
+    secret = _hmac_secret()
+    sig = hmac.new(secret.encode(), json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(), hashlib.sha256).hexdigest()
+
+    result = orch.run_full_flow(
+        tenant_id=tid,
+        source_url="https://example.com/page",
+        raw_bytes=raw,
+        target_domain="example.com",
+        domain="example.com",
+        profit_eur=22000.0,
+        clients=12,
+        payoneer_url="https://payoneer.com/pay/orch-test",
+        webhook_payload=payload,
+        webhook_signature=sig,
+        diagnostics={"dom_ms": 2500, "slow_count": 1, "bad_count": 2},
+    )
+    assert result["ok"] is True, result
+    assert result["all_stages_complete"] is True
+
+    health = orch.get_health()
+    assert "p99_ms" in health, health
+
+    print("B2B_ORCHESTRATOR SELF-TEST OK: 8-stage full flow complete")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(self_test())

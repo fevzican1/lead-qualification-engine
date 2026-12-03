@@ -1,0 +1,191 @@
+{
+  "runs": 7,
+  "last_red": [
+    "llm:llm_down"
+  ],
+  "last_score": 70,
+  "history": [
+    {
+      "ts": 1796243572.493631,
+      "events": [
+        {
+          "layer": "llm",
+          "kind": "llm_down"
+        }
+      ],
+      "results": [
+        {
+          "layer": "llm",
+          "kind": "llm_down",
+          "playbook": "llm_fallback",
+          "detail": "ollama down",
+          "tenant_id": null,
+          "result": {
+            "ok": true,
+            "step": "llm_template_fallback",
+            "action": {
+              "ok": true,
+              "detail": "deterministik şablon motoru aktif"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796244965.71997,
+      "events": [
+        {
+          "layer": "llm",
+          "kind": "llm_down"
+        }
+      ],
+      "results": [
+        {
+          "layer": "llm",
+          "kind": "llm_down",
+          "playbook": "llm_fallback",
+          "detail": "ollama down",
+          "tenant_id": null,
+          "result": {
+            "ok": true,
+            "step": "llm_template_fallback",
+            "action": {
+              "ok": true,
+              "detail": "deterministik şablon motoru aktif"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796304698.2712843,
+      "events": [
+        {
+          "layer": "ingestion",
+          "kind": "signal_detected"
+        }
+      ],
+      "results": [
+        {
+          "layer": "ingestion",
+          "kind": "signal_detected",
+          "playbook": "generic_fallback",
+          "detail": "example.com için sinyal algılandı",
+          "tenant_id": "orch_test_tenant",
+          "result": {
+            "ok": true,
+            "step": "generic_isolate",
+            "action": {
+              "ok": true,
+              "detail": "katman izole edildi (bulkhead)"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796304698.345655,
+      "events": [
+        {
+          "layer": "payment",
+          "kind": "payment_confirmed"
+        }
+      ],
+      "results": [
+        {
+          "layer": "payment",
+          "kind": "payment_confirmed",
+          "playbook": "generic_fallback",
+          "detail": "5.000 EUR ödeme teyit edildi — tenant orch_test_tenant",
+          "tenant_id": "orch_test_tenant",
+          "result": {
+            "ok": true,
+            "step": "generic_isolate",
+            "action": {
+              "ok": true,
+              "detail": "katman izole edildi (bulkhead)"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796304706.9790385,
+      "events": [
+        {
+          "layer": "ingestion",
+          "kind": "signal_detected"
+        }
+      ],
+      "results": [
+        {
+          "layer": "ingestion",
+          "kind": "signal_detected",
+          "playbook": "generic_fallback",
+          "detail": "example.com için sinyal algılandı",
+          "tenant_id": "orch_test_tenant",
+          "result": {
+            "ok": true,
+            "step": "generic_isolate",
+            "action": {
+              "ok": true,
+              "detail": "katman izole edildi (bulkhead)"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796304707.0372653,
+      "events": [
+        {
+          "layer": "payment",
+          "kind": "payment_confirmed"
+        }
+      ],
+      "results": [
+        {
+          "layer": "payment",
+          "kind": "payment_confirmed",
+          "playbook": "generic_fallback",
+          "detail": "5.000 EUR ödeme teyit edildi — tenant orch_test_tenant",
+          "tenant_id": "orch_test_tenant",
+          "result": {
+            "ok": true,
+            "step": "generic_isolate",
+            "action": {
+              "ok": true,
+              "detail": "katman izole edildi (bulkhead)"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796304707.0572991,
+      "events": [
+        {
+          "layer": "llm",
+          "kind": "llm_down"
+        }
+      ],
+      "results": [
+        {
+          "layer": "llm",
+          "kind": "llm_down",
+          "playbook": "llm_fallback",
+          "detail": "ollama down",
+          "tenant_id": null,
+          "result": {
+            "ok": true,
+            "step": "llm_template_fallback",
+            "action": {
+              "ok": true,
+              "detail": "deterministik şablon motoru aktif"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
