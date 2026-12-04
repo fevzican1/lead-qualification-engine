@@ -1,5 +1,5 @@
 {
-  "runs": 10,
+  "runs": 19,
   "last_red": [
     "payment:payment_confirmed"
   ],
@@ -241,6 +241,240 @@
     },
     {
       "ts": 1796307055.4298387,
+      "events": [
+        {
+          "layer": "payment",
+          "kind": "payment_confirmed"
+        }
+      ],
+      "results": [
+        {
+          "layer": "payment",
+          "kind": "payment_confirmed",
+          "playbook": "generic_fallback",
+          "detail": "5.000 EUR ödeme teyit edildi — tenant orch_test_tenant",
+          "tenant_id": "orch_test_tenant",
+          "result": {
+            "ok": true,
+            "step": "generic_isolate",
+            "action": {
+              "ok": true,
+              "detail": "katman izole edildi (bulkhead)"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796307407.2924058,
+      "events": [
+        {
+          "layer": "llm",
+          "kind": "llm_down"
+        }
+      ],
+      "results": [
+        {
+          "layer": "llm",
+          "kind": "llm_down",
+          "playbook": "llm_fallback",
+          "detail": "ollama down",
+          "tenant_id": null,
+          "result": {
+            "ok": true,
+            "step": "llm_template_fallback",
+            "action": {
+              "ok": true,
+              "detail": "deterministik şablon motoru aktif"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796307407.341983,
+      "events": [
+        {
+          "layer": "ingestion",
+          "kind": "signal_detected"
+        }
+      ],
+      "results": [
+        {
+          "layer": "ingestion",
+          "kind": "signal_detected",
+          "playbook": "generic_fallback",
+          "detail": "example.com için sinyal algılandı",
+          "tenant_id": "orch_test_tenant",
+          "result": {
+            "ok": true,
+            "step": "generic_isolate",
+            "action": {
+              "ok": true,
+              "detail": "katman izole edildi (bulkhead)"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796307407.3918924,
+      "events": [
+        {
+          "layer": "payment",
+          "kind": "payment_confirmed"
+        }
+      ],
+      "results": [
+        {
+          "layer": "payment",
+          "kind": "payment_confirmed",
+          "playbook": "generic_fallback",
+          "detail": "5.000 EUR ödeme teyit edildi — tenant orch_test_tenant",
+          "tenant_id": "orch_test_tenant",
+          "result": {
+            "ok": true,
+            "step": "generic_isolate",
+            "action": {
+              "ok": true,
+              "detail": "katman izole edildi (bulkhead)"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796307966.5267787,
+      "events": [
+        {
+          "layer": "llm",
+          "kind": "llm_down"
+        }
+      ],
+      "results": [
+        {
+          "layer": "llm",
+          "kind": "llm_down",
+          "playbook": "llm_fallback",
+          "detail": "ollama down",
+          "tenant_id": null,
+          "result": {
+            "ok": true,
+            "step": "llm_template_fallback",
+            "action": {
+              "ok": true,
+              "detail": "deterministik şablon motoru aktif"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796307966.5598917,
+      "events": [
+        {
+          "layer": "ingestion",
+          "kind": "signal_detected"
+        }
+      ],
+      "results": [
+        {
+          "layer": "ingestion",
+          "kind": "signal_detected",
+          "playbook": "generic_fallback",
+          "detail": "example.com için sinyal algılandı",
+          "tenant_id": "orch_test_tenant",
+          "result": {
+            "ok": true,
+            "step": "generic_isolate",
+            "action": {
+              "ok": true,
+              "detail": "katman izole edildi (bulkhead)"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796307966.6235416,
+      "events": [
+        {
+          "layer": "payment",
+          "kind": "payment_confirmed"
+        }
+      ],
+      "results": [
+        {
+          "layer": "payment",
+          "kind": "payment_confirmed",
+          "playbook": "generic_fallback",
+          "detail": "5.000 EUR ödeme teyit edildi — tenant orch_test_tenant",
+          "tenant_id": "orch_test_tenant",
+          "result": {
+            "ok": true,
+            "step": "generic_isolate",
+            "action": {
+              "ok": true,
+              "detail": "katman izole edildi (bulkhead)"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796308553.2145154,
+      "events": [
+        {
+          "layer": "llm",
+          "kind": "llm_down"
+        }
+      ],
+      "results": [
+        {
+          "layer": "llm",
+          "kind": "llm_down",
+          "playbook": "llm_fallback",
+          "detail": "ollama down",
+          "tenant_id": null,
+          "result": {
+            "ok": true,
+            "step": "llm_template_fallback",
+            "action": {
+              "ok": true,
+              "detail": "deterministik şablon motoru aktif"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796308553.2712278,
+      "events": [
+        {
+          "layer": "ingestion",
+          "kind": "signal_detected"
+        }
+      ],
+      "results": [
+        {
+          "layer": "ingestion",
+          "kind": "signal_detected",
+          "playbook": "generic_fallback",
+          "detail": "example.com için sinyal algılandı",
+          "tenant_id": "orch_test_tenant",
+          "result": {
+            "ok": true,
+            "step": "generic_isolate",
+            "action": {
+              "ok": true,
+              "detail": "katman izole edildi (bulkhead)"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "ts": 1796308553.338159,
       "events": [
         {
           "layer": "payment",
