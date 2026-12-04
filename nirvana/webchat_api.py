@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -25,6 +26,7 @@ from nirvana.tenant_isolation import (
     set_tenant_id,
     tenant_schema,
 )
+from nirvana.stage_machine import machine as stage_machine, TenantState
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +153,63 @@ async def webchat_session(chat_id: int) -> dict[str, Any]:
     return {"ok": True, "session": sess}
 
 
+@app.get("/diagnostic")
+async def diagnostic_page(request: Request) -> HTMLResponse:
+    token = request.query_params.get("t", "")
+    ok, tenant_id, info = _validate_diagnostic_token(token)
+    if not ok or not tenant_id:
+        return HTMLResponse(
+            "<h1>Geçersiz veya süresi dolmuş token</h1><p>Erişim engellendi.</p>",
+            status_code=403,
+        )
+    sm = stage_machine()
+    rec = sm.get_state(tenant_id)
+    evidence_id = rec.get("evidence_id", "")
+    sha256 = rec.get("evidence_sha256", "")
+    diagnostic_url = rec.get("diagnostic_url", "")
+    html = f"""<!DOCTYPE html>
+<html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Kişiselleştirilmiş Tanışma — {tenant_id}</title><style>
+body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:800px;margin:40px auto;padding:0 20px}}
+.card{{border:1px solid #e5e7eb;border-radius:12px;padding:32px;background:#f9fafb}}
+h1{{color:#111827}}.token-badge{{background:#dbeafe;color:#1e40af;padding:8px 14px;border-radius:6px;font-size:13px;font-family:monospace}}
+.btn{{display:inline-block;margin-top:20px;padding:14px 28px;background:#2563eb;color:white;text-decoration:none;border-radius:8px;font-weight:600}}
+.btn:hover{{background:#1d4ed8}}.mono{{font-family:monospace;font-size:13px;color:#6b7280}}
+.alert{{background:#fef3c7;border-left:4px solid #d97706;padding:12px 16px;margin:16px 0;border-radius:4px}}
+</style></head><body><div class="card"><h1>🔐 Kişiselleştirilmiş Tanışma Sayfası</h1><p>Merhaba, <strong>{tenant_id}</strong> — bu sayfa yalnızca sizin şirketiniz için hazırlanmıştır.</p><div class="alert"><strong>Kanıt Kapısı (Evidence Gate):</strong> Bu sayfada gösterilen tüm finansal veriler, doğrulanabilir SHA-256 kanıt anlık görüntüsü ile ilişkilidir. Genel geçer şablon yoktur.</div><p><strong>Evidence ID:</strong> <span class="mono">{evidence_id}</span></p><p><strong>SHA-256:</strong> <span class="mono">{sha256}</span></p><p><strong>Diagnostic URL:</strong> <span class="mono">{diagnostic_url}</span></p><p>Bu sayfa, şirketinize özel olarak hesaplanan kâr marjı sızıtma analizini ve VLA destekli otonom teslimat çözümünü içerir.</p><a href="/chat?sid={token}&t={tenant_id}" class="btn">💬 Canlı Çözüm Oturumuna Geç (Webchat)</a><p class="mono" style="margin-top:32px;">Token: {token[:40]}...</p><p class="mono">origin: verified | tenant_id: {tenant_id}</p></div></body></html>"""
+    return HTMLResponse(content=html)
+
+
+@app.get("/demo")
+async def demo_page(request: Request) -> HTMLResponse:
+    token = request.query_params.get("t", "")
+    ok, tenant_id, info = _validate_diagnostic_token(token)
+    if not ok or not tenant_id:
+        return HTMLResponse(
+            "<h1>Geçersiz veya süresi dolmuş token</h1><p>Erişim engellendi.</p>",
+            status_code=403,
+        )
+    sm = stage_machine()
+    rec = sm.get_state(tenant_id)
+    payoneer_link = rec.get("payoneer_link", "")
+    pay_btn = f"<a href='{payoneer_link}' class='btn'>💳 5.000 EUR Ödeme Butonu (Payoneer)</a>" if payoneer_link else "<button class='btn' disabled>Ödeme linki henüz oluşturulmadı</button>"
+    html = f"""<!DOCTYPE html>
+<html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Demo — {tenant_id}</title><style>
+body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:800px;margin:40px auto;padding:0 20px}}
+.card{{border:1px solid #e5e7eb;border-radius:12px;padding:32px;background:#f9fafb}}
+h1{{color:#111827}}.token-badge{{background:#dbeafe;color:#1e40af;padding:8px 14px;border-radius:6px;font-size:13px;font-family:monospace}}
+.btn{{display:inline-block;margin-top:20px;padding:16px 32px;background:#059669;color:white;text-decoration:none;border-radius:8px;font-weight:600;font-size:16px}}
+.btn:hover{{background:#047857}}.btn:disabled{{background:#9ca3af;cursor:not-allowed}}
+.mono{{font-family:monospace;font-size:13px;color:#6b7280}}
+.alert{{background:#fef3c7;border-left:4px solid #d97706;padding:12px 16px;margin:16px 0;border-radius:4px}}
+.success{{background:#d1fae5;border-left:4px solid #10b981;padding:12px 16px;margin:16px 0;border-radius:4px}}
+.grid{{display:grid;gap:16px;margin:24px 0}}
+.grid-item{{border:1px solid #e5e7eb;border-radius:8px;padding:16px;background:white}}
+.grid-item h3{{margin:0 0 8px 0;color:#1f2937;font-size:14px}}
+.grid-item p{{margin:0;color:#4b5563;font-size:13px}}
+</style></head><body><div class="card"><h1>🎯 İnteraktif Demo — {tenant_id}</h1><div class="success"><strong>✅ Token doğrulandı:</strong> Bu demo sayfası yalnızca {tenant_id} için geçerlidir.</div><div class="grid"><div class="grid-item"><h3>💰 Ödeme Tutarı</h3><p>5.000,00 EUR (tek seferlik, indirim yok)</p></div><div class="grid-item"><h3>📄 NDA</h3><p>Gizlilik Sözleşmesi — verileriniz izole tutulur.</p></div><div class="grid-item"><h3>📋 SLA</h3><p>Hizmet Düzeyi Anlaşması — teslimat ve kalite taahhüdü.</p></div><div class="grid-item"><h3>🧾 Fatura</h3><p>Resmi B2B faturası şirket unvanınıza kesilir.</p></div><div class="grid-item"><h3>🛡️ Escrow</h3><p>Ödeme, tanımlı teslimat kriterleri sağlanana kadar güvencededir.</p></div></div>{pay_btn}<p class="mono" style="margin-top:24px;">Payoneer Link: <span class="mono">{payoneer_link or '—'}</span></p><p class="mono">Webchat: <a href="/chat?sid={token}&t={tenant_id}">/chat?sid={token[:20]}...&t={tenant_id}</a></p><p class="mono">origin: verified | tenant_id: {tenant_id}</p></div></body></html>"""
+    return HTMLResponse(content=html)
+
+
 def _load_sessions() -> dict[str, Any]:
     try:
         return json.loads(WEBCHAT_SESSIONS_PATH.read_text(encoding="utf-8"))
@@ -163,6 +222,35 @@ def _save_sessions(data: dict[str, Any]) -> None:
     tmp = WEBCHAT_SESSIONS_PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(WEBCHAT_SESSIONS_PATH)
+
+
+def _validate_diagnostic_token(token: str) -> tuple[bool, str | None, dict[str, Any] | None]:
+    try:
+        parts = token.split(":")
+        if len(parts) < 5:
+            return False, None, None
+        tenant_id = parts[0]
+        domain = parts[1]
+        ts = int(parts[2])
+        nonce = parts[3]
+        signature = parts[4]
+        if time.time() - ts > 24 * 3600:
+            return False, tenant_id, None
+        secret = os.getenv("TENANT_STAGE_HMAC_SECRET", "dev-default-secret-change-in-production")
+        payload_str = f"{tenant_id}:{domain}:{ts}:{nonce}"
+        import hmac as _hmac
+        import hashlib as _hashlib
+        expected_sig = _hmac.new(secret.encode(), payload_str.encode(), _hashlib.sha256).hexdigest()
+        if not _hmac.compare_digest(expected_sig, signature):
+            return False, tenant_id, None
+        sm = stage_machine()
+        if not sm.is_webchat_token_valid(token, tenant_id):
+            return False, tenant_id, None
+        return True, tenant_id, {
+            "tenant_id": tenant_id, "domain": domain, "token": token,
+        }
+    except Exception:
+        return False, None, None
 
 
 if __name__ == "__main__":

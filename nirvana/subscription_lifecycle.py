@@ -23,6 +23,11 @@ STATE_NAME = "subscriptions.json"
 SUBSCRIPTION_DAYS = 30
 RENEWAL_AMOUNT_EUR = 5000
 
+# Üyelik süresi dolmadan önce uyarı pencereleri (saniye)
+EXPIRY_WARNING_7D = 7 * 24 * 3600   # -7 gün
+EXPIRY_WARNING_3D = 3 * 24 * 3600   # -3 gün
+EXPIRY_WARNING_1D = 24 * 3600       # -24 saat
+
 
 def _load_state() -> dict[str, Any]:
     try:
@@ -97,6 +102,75 @@ def confirm_payment(tenant_id: str) -> dict[str, Any]:
     state["subscriptions"] = subs
     _save_state(state)
     return {"ok": True, "tenant_id": tenant_id, "mode": "active"}
+
+
+def check_expiry_warnings(tenant_id: str) -> dict[str, Any]:
+    """
+    Abonelik süresi dolmadan önce uyarı pencerelerini hesaplar.
+    Döndürür: {"warnings": [{"days": 7, "send": True/False}, ...], "expires_at": ..., "days_left": ...}
+    """
+    state = _load_state()
+    subs = state.get("subscriptions") if isinstance(state.get("subscriptions"), dict) else {}
+    sub = subs.get(tenant_id)
+    if not sub:
+        return {"ok": False, "reason": "subscription_not_found", "tenant_id": tenant_id}
+
+    now = time.time()
+    exp_str = sub.get("expires_at", "")
+    exp_ts = 0.0
+    if exp_str:
+        try:
+            exp_ts = time.mktime(time.strptime(exp_str, "%Y-%m-%dT%H:%M:%SZ"))
+        except ValueError:
+            exp_ts = 0.0
+
+    if exp_ts <= 0:
+        return {"ok": False, "reason": "no_expiry_date", "tenant_id": tenant_id}
+
+    days_left = int((exp_ts - now) / 86400)
+    warnings = []
+
+    # Her uyarı penceresi için: daha önce gönderilmediyse gönderilmeli
+    warning_sent = sub.get("warning_sent", {}) if isinstance(sub.get("warning_sent"), dict) else {}
+
+    for window_name, window_seconds in (
+        ("7d", EXPIRY_WARNING_7D),
+        ("3d", EXPIRY_WARNING_3D),
+        ("1d", EXPIRY_WARNING_1D),
+    ):
+        days = window_seconds // 86400
+        in_window = 0 <= days_left <= days
+        already_sent = warning_sent.get(window_name, False)
+        warnings.append({
+            "days": days,
+            "window": window_name,
+            "in_window": in_window,
+            "send": in_window and not already_sent,
+        })
+
+    return {
+        "ok": True,
+        "tenant_id": tenant_id,
+        "expires_at": exp_str,
+        "days_left": days_left,
+        "mode": sub.get("mode", "inactive"),
+        "warnings": warnings,
+    }
+
+
+def mark_warning_sent(tenant_id: str, window: str) -> None:
+    """Belirli bir uyarı penceresinin gönderildiği işaretlenir."""
+    state = _load_state()
+    subs = state.get("subscriptions") if isinstance(state.get("subscriptions"), dict) else {}
+    sub = subs.get(tenant_id)
+    if not sub:
+        return
+    warning_sent = sub.get("warning_sent", {}) if isinstance(sub.get("warning_sent"), dict) else {}
+    warning_sent[window] = True
+    sub["warning_sent"] = warning_sent
+    subs[tenant_id] = sub
+    state["subscriptions"] = subs
+    _save_state(state)
 
 
 def check_expiry(tenant_id: str) -> dict[str, Any]:
