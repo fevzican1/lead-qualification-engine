@@ -43,6 +43,7 @@ from nirvana.subscription_lifecycle import (
 from nirvana.self_healing_engine import engine as self_healing_engine, FailureEvent
 from nirvana.prometheus_histogram import observe, p99_last, sla_breached
 from nirvana.registry import state_path
+from nirvana.telegram_notify import notify_payment_confirmed
 
 logger = logging.getLogger(__name__)
 
@@ -212,22 +213,142 @@ class B2BOrchestrator:
             sub = create_subscription(tenant_id, amount_eur=5000.0, currency="EUR", days=30)
             confirm_payment(tenant_id)
 
-            self._state["metrics"]["total_delivered"] = (
-                int(self._state.get("metrics", {}).get("total_delivered", 0)) + 1
+            # Ödeme teyidi → patrona Telegram ödeme-onayı bildirimi.
+            # Patron /onayla komutuyla ödemeyi onaylar; sonrasında teslimat
+            # işçisi (stage 7) TAMAMEN OTONOM çalışır — tekrar müdahale yok.
+            notify_payment_confirmed(
+                tenant_id,
+                str(webhook_payload.get("reference", "")),
+                f"VLA-{tenant_id}",
+                amount_eur=float(webhook_payload.get("amount", 5000)),
+                currency=str(webhook_payload.get("currency", "EUR")),
             )
-            self._state["tenants"].setdefault(tenant_id, {})["payment_confirmed"] = True
+
+            # Teslimat patron onayıyla başlar, sonra tamamen otonom.
+            self._state["tenants"].setdefault(tenant_id, {})[
+                "payment_confirmed"
+            ] = True
+            self._state["tenants"].setdefault(tenant_id, {})[
+                "patron_approval_pending"
+            ] = True
             _save_pipeline_state(self._state)
 
             self._self_healing.heal(
                 FailureEvent(
                     layer="payment",
-                    kind="payment_confirmed",
-                    detail=f"5.000 EUR ödeme teyit edildi — tenant {tenant_id}",
+                    kind="payment_confirmed_awaiting_patron_approval",
+                    detail=f"5.000 EUR ödeme teyit edildi — tenant {tenant_id}, patron onayı bekleniyor",
                     tenant_id=tenant_id,
                 )
             )
 
         return result
+
+    # ------------------------------------------------------------------ #
+    # Patron Ödeme Onayıyla Teslimat Başlatma — Stage 6 → Stage 7 köprüsü
+    # ------------------------------------------------------------------ #
+    def approve_delivery(
+        self,
+        tenant_id: str,
+        chat_id: int | None = None,
+        domain: str | None = None,
+    ) -> dict[str, Any]:
+        """Patron ödeme onayıyla teslimat işçisini başlatır (Stage 6 → Stage 7).
+
+        Webhook ödeme teyidi sonrası patron bu metodu çağırır:
+        1. Stage makinesinde patron onayı kaydı yapılır (stage 7'ye geçiş).
+        2. telegram_sessions'da fulfillment_ready kurulumu (ödeme + sözleşme).
+        3. delivery_worker'da iş kuyruğuna alınır (infra-sweep) — sonra tamamen otonom.
+        """
+        from nirvana import delivery_worker as _dworker
+
+        # 1. Stage makinesinde patron onayı (stage 7'ye geçiş)
+        stage_result = self._stage_machine.patron_approve_delivery(tenant_id)
+        if not stage_result.get("ok"):
+            return stage_result
+
+        # 2. Müşteri sohbet/domain linki
+        target_chat = chat_id or stage_result.get("customer_chat_id")
+        target_domain = domain or stage_result.get("customer_domain")
+
+        if target_chat:
+            self._stage_machine.set_customer_link(tenant_id, int(target_chat), target_domain or "")
+
+        # 3. telegram_sessions'da fulfillment_ready kurulumu (ödeme + sözleşme)
+        if target_chat and target_domain:
+            import telegram_sessions
+
+            row = telegram_sessions._row(int(target_chat))
+            if not row.get("payment_sent"):
+                telegram_sessions.mark_payment(int(target_chat))
+                telegram_sessions._put(
+                    int(target_chat),
+                    payment_request={
+                        "amount": 5000,
+                        "currency": "EUR",
+                        "reference": f"webhook-{tenant_id}",
+                    },
+                )
+            telegram_sessions.verify_payment(
+                int(target_chat),
+                amount=5000,
+                currency="EUR",
+                reference=f"webhook-{tenant_id}-{int(time.time())}",
+                owner_id=0,  # sistem/patron onayı
+            )
+            telegram_sessions.approve_contract(
+                int(target_chat),
+                contract_ref=f"CTR-{tenant_id}",
+                scope_ref=f"SCOPE-{tenant_id}",
+                access_ref=f"ACCESS-{tenant_id}",
+                owner_id=0,
+            )
+
+        # 4. delivery_worker'da iş kuyruğuna al (sonra tamamen otonom)
+        delivery_job = None
+        if target_chat and target_domain:
+            job_res = _dworker.start_job(int(target_chat), str(target_domain), "infra-sweep")
+            if job_res.get("ok"):
+                delivery_job = job_res["job"]
+
+        # 5. Metrikleri güncelle
+        self._state["metrics"]["total_delivered"] = (
+            int(self._state.get("metrics", {}).get("total_delivered", 0)) + 1
+        )
+        self._state["tenants"].setdefault(tenant_id, {})["delivery_approved"] = True
+        self._state["tenants"].setdefault(tenant_id, {})["patron_approval_pending"] = False
+        _save_pipeline_state(self._state)
+
+        # 6. Patron'a teslimat başlatıldığını bildir
+        try:
+            notify_payment_confirmed(
+                tenant_id,
+                f"delivery-{tenant_id}",
+                f"VLA-{tenant_id}",
+                amount_eur=5000.0,
+                currency="EUR",
+            )
+        except Exception:  # noqa: BLE001 — bildirim hatası teslimatı durdurmaz
+            logger.exception("Patron teslimat bildirimi gönderilemedi")
+
+        self._self_healing.heal(
+            FailureEvent(
+                layer="delivery",
+                kind="delivery_started_by_patron_approval",
+                detail=f"Teslimat işçisi patron onayla başlatıldı — tenant {tenant_id}, chat {target_chat}",
+                tenant_id=tenant_id,
+            )
+        )
+
+        return {
+            "ok": True,
+            "tenant_id": tenant_id,
+            "stage": stage_result.get("stage"),
+            "customer_chat_id": target_chat,
+            "customer_domain": target_domain,
+            "delivery_job": delivery_job,
+            "message": "Teslimat işçisi patron onayla başlatıldı, devamı tamamen otonom.",
+        }
 
     def stage7_vla_delivery(
         self,

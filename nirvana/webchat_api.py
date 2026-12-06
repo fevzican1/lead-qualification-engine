@@ -27,10 +27,15 @@ from nirvana.tenant_isolation import (
     tenant_schema,
 )
 from nirvana.stage_machine import machine as stage_machine, TenantState
+from nirvana.payoneer_webhook import process_webhook as _payoneer_process_webhook
 
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Nirvana Whitelabel Webchat API", version="1.0.0")
+
+# HMAC korumalı erişim için yalnızca bu yollar açık tutulur; diğer tüm
+# tarama/istekleri Oracle'da 401/403 ile erken reddedilir.
+HMAC_PROTECTED_PATHS = {"/diagnostic", "/demo", "/webchat", "/webhook/payoneer"}
 
 STATE_DIR = Path(__file__).resolve().parent.parent / "nirvana" / "state"
 WEBCHAT_SESSIONS_PATH = STATE_DIR / "webchat_sessions.json"
@@ -52,12 +57,22 @@ class WebchatSession(BaseModel):
 # ---------------------------------------------------------------------------
 # Middleware: her istek tenant izolasyon bağlamına bağlanır
 # ---------------------------------------------------------------------------
+# Payoneer webhook endpointi dış sunucu tarafından çağrılır; tenant header'ı
+# içermez. Bu yüzden tenant izolasyon middleware'inden imun tutulur.
+WEBHOOK_PATHS = {"/webhook/payoneer"}
+
+
 @app.middleware("http")
 async def tenant_context_middleware(request: Request, call_next):
     """Her HTTP isteği için tenant bağlamını açar ve kapatır.
 
-    İzolasyon bağlamı olmadan istek işlenmez (403).
+    İzolasyon bağlamı olmadan istek işlenmez (403). /webhook/payoneer hariç
+    (Payoneer sunucusu doğrudan webhook gönderir, tenant header'ı içermiyor).
     """
+    path = request.url.path
+    if path in WEBHOOK_PATHS:
+        return await call_next(request)
+
     tid = request.headers.get("X-Tenant-Id") or request.query_params.get("tenant")
     if tid:
         set_tenant_id(str(tid))
@@ -208,6 +223,50 @@ h1{{color:#111827}}.token-badge{{background:#dbeafe;color:#1e40af;padding:8px 14
 .grid-item p{{margin:0;color:#4b5563;font-size:13px}}
 </style></head><body><div class="card"><h1>🎯 İnteraktif Demo — {tenant_id}</h1><div class="success"><strong>✅ Token doğrulandı:</strong> Bu demo sayfası yalnızca {tenant_id} için geçerlidir.</div><div class="grid"><div class="grid-item"><h3>💰 Ödeme Tutarı</h3><p>5.000,00 EUR (tek seferlik, indirim yok)</p></div><div class="grid-item"><h3>📄 NDA</h3><p>Gizlilik Sözleşmesi — verileriniz izole tutulur.</p></div><div class="grid-item"><h3>📋 SLA</h3><p>Hizmet Düzeyi Anlaşması — teslimat ve kalite taahhüdü.</p></div><div class="grid-item"><h3>🧾 Fatura</h3><p>Resmi B2B faturası şirket unvanınıza kesilir.</p></div><div class="grid-item"><h3>🛡️ Escrow</h3><p>Ödeme, tanımlı teslimat kriterleri sağlanana kadar güvencededir.</p></div></div>{pay_btn}<p class="mono" style="margin-top:24px;">Payoneer Link: <span class="mono">{payoneer_link or '—'}</span></p><p class="mono">Webchat: <a href="/chat?sid={token}&t={tenant_id}">/chat?sid={token[:20]}...&t={tenant_id}</a></p><p class="mono">origin: verified | tenant_id: {tenant_id}</p></div></body></html>"""
     return HTMLResponse(content=html)
+
+
+@app.get("/webchat")
+async def webchat_page(request: Request) -> HTMLResponse:
+    """HMAC korumalı Webchat oturum girişi. Token yoksa/geçersizse 403."""
+    token = request.query_params.get("t", "")
+    ok, tenant_id, _info = _validate_diagnostic_token(token)
+    if not ok or not tenant_id:
+        return HTMLResponse(
+            "<h1>Geçersiz veya süresi dolmuş token</h1><p>Erişim engellendi.</p>",
+            status_code=403,
+        )
+    html = f"""<!DOCTYPE html>
+<html lang=\"tr\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"><title>Webchat — {tenant_id}</title></head>
+<body><div style=\"font-family:sans-serif;max-width:600px;margin:40px auto;padding:0 20px\">
+<h1>💬 Canlı Çözüm Oturumu</h1>
+<p>Merhaba, <strong>{tenant_id}</strong>. Bu oturum yalnızca HMAC-imzalı token ile erişilebilir.</p>
+<p class=\"mono\">Token: {token[:40]}...</p>
+<p class=\"mono\">tenant_id: {tenant_id}</p>
+<p>Diğer tüm tarama/istekleri Oracle sunucu tarafında 401/403 ile engellenir.</p>
+</div></body></html>"""
+    return HTMLResponse(content=html)
+
+
+@app.post("/webhook/payoneer")
+async def payoneer_webhook(request: Request) -> JSONResponse:
+    """HMAC-SHA256 imzalı Payoneer webhook. İmzasız/sahte POST → 401."""
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "reason": "invalid_json"}, status_code=400)
+
+    signature = request.headers.get("X-Payoneer-Signature") or request.headers.get("signature") or ""
+    secret = config.PAYONEER_WEBHOOK_SECRET or ""
+    if not secret:
+        return JSONResponse({"ok": False, "reason": "webhook_secret_not_configured"}, status_code=500)
+
+    tenant_id = str(payload.get("tenant_id", "unknown"))
+    result = _payoneer_process_webhook(tenant_id, payload, signature, secret=secret)
+
+    if not result.get("verified"):
+        return JSONResponse({"ok": False, "verified": False, "reasons": result.get("reasons")}, status_code=401)
+
+    return JSONResponse({"ok": True, "verified": True, "amount": result.get("amount"), "currency": result.get("currency")})
 
 
 def _load_sessions() -> dict[str, Any]:

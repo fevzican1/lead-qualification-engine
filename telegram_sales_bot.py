@@ -980,6 +980,55 @@ async def cmd_approvecontract(update: Update, context: ContextTypes.DEFAULT_TYPE
     await update.message.reply_text("Sözleşme ve izin referansları kaydedildi. Otomatik üretim erişimi açılmadı.")
 
 
+async def cmd_onayla(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Patron ödeme onayıyla teslimat işçisini başlatır.
+
+    Kullanım: /onayla TENANT_ID [CHAT_ID]
+    Webhook ödeme teyidi sonrası patron bu komutu gönderir; teslimat işçisi
+    (stage 7) başlatılır ve devamı tamamen otonom çalışır.
+    """
+    if not update.effective_chat or not update.message:
+        return
+    if not _is_owner(update.effective_chat.id):
+        await update.message.reply_text(_not_owner_hint())
+        return
+    args = context.args or []
+    if not args:
+        await update.message.reply_text(
+            "Kullanım: /onayla TENANT_ID [CHAT_ID]\n"
+            "Webhook ödeme teyidi sonrası ödemeyi onaylar ve teslimat işçisini başlatır.\n"
+            "CHAT_ID verilmezse stage makinesindeki müşteri sohbeti kullanılır."
+        )
+        return
+    tenant_id = str(args[0]).strip()
+    chat_id = int(args[1]) if len(args) > 1 and str(args[1]).lstrip("-").isdigit() else None
+
+    from nirvana.b2b_orchestrator import orchestrator
+    result = orchestrator.approve_delivery(tenant_id, chat_id=chat_id)
+
+    if result.get("ok"):
+        dj = result.get("delivery_job") or {}
+        await update.message.reply_text(
+            "✅ *Ödeme onaylandı — teslimat işçisi başlatıldı*\n\n"
+            f"🏢 Tenant: `{tenant_id}`\n"
+            f"📦 Aşama: {result.get('stage')}\n"
+            f"💬 Müşteri Chat: {result.get('customer_chat_id') or '—'}\n"
+            f"🌐 Domain: {result.get('customer_domain') or '—'}\n"
+            f"🔧 İş: {dj.get('job_id', '—')} — {dj.get('service', '—')} ({dj.get('domain', '—')})\n"
+            f"📊 Durum: {dj.get('status', '—')}\n\n"
+            "Devamı tamamen otonom — teslimat işçisi işi işler.",
+            parse_mode="Markdown",
+        )
+    else:
+        await update.message.reply_text(
+            f"❌ *Onay başarısız*\n\n"
+            f"Tenant: `{tenant_id}`\n"
+            f"Neden: {result.get('reason', 'bilinmiyor')}\n"
+            f"Aşama: {result.get('stage', '—')}",
+            parse_mode="Markdown",
+        )
+
+
 async def cmd_deliver(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Teslimat işçisi: elle iş aç. /deliver CHATID HIZMET [DOMAIN]"""
     if not update.effective_chat or not update.message:
@@ -1931,6 +1980,7 @@ def _build_application(token: str, *, primary: bool) -> Application:
     application.add_handler(CommandHandler("deliver", cmd_deliver))
     application.add_handler(CommandHandler("deliveries", cmd_deliveries))
     application.add_handler(CommandHandler("notifyme", cmd_notifyme))
+    application.add_handler(CommandHandler("onayla", cmd_onayla))
     application.add_handler(CommandHandler("status", cmd_status))
     application.add_handler(CommandHandler("reply", cmd_reply))
     application.add_handler(CommandHandler("release", cmd_release))

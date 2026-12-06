@@ -15,10 +15,19 @@ import json
 import time
 from typing import Any
 
+import asyncio
+import httpx
+
 import config
 from nirvana.b2b_orchestrator import B2BOrchestrator, DAILY_PRECISION_TARGET_LIMIT
 from nirvana.evidence_gate import create_evidence, save_evidence, has_valid_evidence
-from nirvana.quota_gate import DAILY_PRECISION_TARGET_LIMIT as _Q_LIMIT, reset_quota, increment, daily_count
+from nirvana.quota_gate import (
+    DAILY_PRECISION_TARGET_LIMIT as _Q_LIMIT,
+    reset_quota,
+    increment,
+    daily_count,
+    remaining,
+)
 from nirvana.stage_machine import machine as stage_machine, Stage, TenantState
 from nirvana.subscription_lifecycle import (
     create_subscription,
@@ -31,7 +40,13 @@ from nirvana.subscription_lifecycle import (
 )
 from nirvana.vla_delivery import deliver_vla, margin_shield_check
 from nirvana.payoneer_webhook import process_webhook
-from nirvana.inbound_magnet import self_serve_diagnostic, generate_proof_card, generate_pSEO_pages, generate_llms_txt, generate_geo_pages
+from nirvana.inbound_magnet import (
+    enqueue_verified_candidate,
+    dispatch_top_100_batch,
+    _load_state,
+    _save_state,
+)
+from nirvana.webchat_api import app as webchat_app
 from nirvana.telegram_notify import notify_payment_confirmed, notify_subscription_expiry
 from nirvana.tenant_isolation import require_tenant_id, set_tenant_id, clear_tenant_id
 import os
@@ -413,73 +428,90 @@ def test_e2e_10_customer_memory_and_reorder():
 
 
 # ===========================================================================
-# E2E-11: Programatik SEO, GEO & IndexNow
+# E2E-11: Güvenlik — robots.txt engeli ve tokensiz tarama reddi
 # ===========================================================================
-def test_e2e_11_programmatic_seo_geo_indexnow():
-    """Çok dilli pSEO sayfası yayınla; HTML çıktısını ve IndexNow isteğini doğrula."""
+def test_e2e_11_security_robots_and_tokenless_scan():
+    """robots.txt tüm botları engeller; /diagnostic /demo /webchat
+    tokensiz istekler 403, imzasız /webhook/payoneer istekleri 401 döner."""
     _reset_all_state()
 
-    seo_result = generate_pSEO_pages(max_per_locale=2)
-    assert seo_result["pages_generated"] > 0
+    # 1. robots.txt: tüm arama/AI botları engellenmeli (Oracle kaynak koruması)
+    robots_path = config.ROOT / "robots.txt"
+    robots_text = robots_path.read_text(encoding="utf-8")
+    assert robots_text.strip() == "User-agent: *\nDisallow: /", robots_text
+    assert "GPTBot" not in robots_text and "ClaudeBot" not in robots_text  # tek satırlık kısaltma
 
-    geo_result = generate_geo_pages()
-    assert geo_result["pages_generated"] > 0
+    async def _run_security_checks() -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=webchat_app), base_url="http://testserver"
+        ) as client:
+            # 2. Tokensiz tarama istekleri -> 403
+            for path in ("/diagnostic", "/demo", "/webchat"):
+                resp = await client.get(path)
+                assert resp.status_code == 403, f"{path} tokensiz {resp.status_code} olmali, {resp.status_code} alindi"
 
-    llms_path = generate_llms_txt()
-    assert llms_path.endswith("llms.txt")
-    from pathlib import Path
-    p = Path(llms_path)
-    assert p.exists()
-    content = p.read_text(encoding="utf-8")
-    assert "Inbound Magnet" in content or "INBOUND_MAGNET" in content
-    assert "diagnostic" in content
-    assert "demo" in content
+            # 3. Geçersiz HMAC token -> 403
+            resp = await client.get("/diagnostic?t=invalid-token")
+            assert resp.status_code == 403, f"geçersiz token 403 olmali, {resp.status_code} alindi"
+            resp = await client.get("/webchat?t=invalid-token")
+            assert resp.status_code == 403, f"geçersiz webchat token 403 olmali, {resp.status_code} alindi"
 
-    from pathlib import Path as _P
-    seo_dir = _P(config.ROOT) / "public" / "seo"
-    html_files = list(seo_dir.glob("**/*.html"))
-    assert len(html_files) > 0
+            # 4. İmzasız Payoneer webhook -> 401
+            resp = await client.post("/webhook/payoneer", json={"amount": 5000, "currency": "EUR", "status": "ended"})
+            assert resp.status_code == 401, f"imzasıs webhook 401 olmali, {resp.status_code} alindi"
 
-    sample = html_files[0].read_text(encoding="utf-8")
-    assert "hreflang" in sample
-    assert "application/ld+json" in sample
-    assert "5000.00" in sample
-    assert "EUR" in sample
+    asyncio.run(_run_security_checks())
 
-    print("E2E-11 PASS: Programatik SEO, GEO & IndexNow")
+    print("E2E-11 PASS: Güvenlik — robots.txt engeli + tokensiz tarama reddi")
 
 
 # ===========================================================================
-# E2E-12: Inbound Magnet → İzole Kapanış
+# E2E-12: Zero-Starvation + Priority Quota (günlük 100 kota)
 # ===========================================================================
-def test_e2e_12_inbound_magnet_isolated_conversion():
-    """Outbound kota 100/100 doluyken web sitesinden yeni bir ziyaretçi domain girsin."""
+def test_e2e_12_zero_starvation_priority_quota():
+    """Havuzda 300+ kalifiye aday varken sistem en yüksek kayıp skorlu
+    tam 100 adayı seçer, kota dolunca durur, kalanı ertesi güne aktarır."""
     _reset_all_state()
     reset_quota()
 
-    tid_global = "global_outbound"
-    for _ in range(DAILY_PRECISION_TARGET_LIMIT):
-        increment(tid_global, 1)
+    # Havuzu sıfırla (karmaşık state'den bağımsız)
+    state = _load_state()
+    state["pool"] = {}
+    _save_state(state)
 
-    assert daily_count(tid_global) == DAILY_PRECISION_TARGET_LIMIT
+    # 300 kalifiye aday, farklı window_loss (kayıp) skoruyla
+    for i in range(300):
+        res = enqueue_verified_candidate(
+            domain=f"firma-{i:03d}.de",
+            sector="b2b-saas",
+            country="DE",
+            utc_offset=1,
+            raw_bytes=f"real-snapshot-{i}".encode(),
+            diagnostics={"dom_ms": 3200 + i * 10, "slow_count": 3, "bad_count": 1},
+            revenue_eur=25000.0 + i * 500.0,
+        )
+        assert res["ok"] is True, res
 
-    result = self_serve_diagnostic("yeni-musteri.de", "e-ticaret", "shopify",
-                                   language="tr", revenue_eur=45000.0)
-    assert result["ok"] is True
-    assert result["consumed_outbound_quota"] is False
-    assert result["origin"] == "INBOUND_MAGNET"
-    assert result["payoneer_amount"] == 5000.0
-    assert result["payoneer_currency"] == "EUR"
-    assert result["diagnostic_url"].startswith("/diagnostic?t=")
-    assert result["demo_url"].startswith("/demo?t=")
+    # Priority Queue: en yüksek kayıp skorlu ilk 100 seçilir
+    batch = dispatch_top_100_batch(limit=100, respect_quota_gate=True)
+    assert batch["dispatched_count"] == 100, batch
+    assert batch["deferred_count"] == 200, batch  # 300 - 100 ertesi güne
+    assert batch["daily_limit"] == DAILY_PRECISION_TARGET_LIMIT
 
-    assert daily_count(tid_global) == DAILY_PRECISION_TARGET_LIMIT
+    # Skorlar azalan sıralı olmalı (öncelik kuyruğu)
+    scores = [d["priority_score"] for d in batch["dispatched"]]
+    assert scores == sorted(scores, reverse=True), "öncelik kuyruğu bozuk"
 
-    shock = result.get("financial_shock")
-    if shock and shock.get("ok"):
-        assert shock["window_loss"] > 5000.0, f"COI {shock['window_loss']} must exceed 5000 EUR"
+    # Kota tamamen tükendi, ertesi güne kadar atış yok
+    assert daily_count(None) == DAILY_PRECISION_TARGET_LIMIT
+    assert remaining(None) == 0
 
-    print("E2E-12 PASS: Inbound Magnet → İzole Kapanış")
+    # Tekrar dispatch denendiğinde ek atış yapılmaz (tümü deferred)
+    batch2 = dispatch_top_100_batch(limit=100, respect_quota_gate=True)
+    assert batch2["dispatched_count"] == 0, batch2
+    assert batch2["deferred_count"] == 200, batch2
+
+    print("E2E-12 PASS: Zero-Starvation + Priority Quota — 100 kota doldu, kalan ertesi güne aktarıldı")
 
 
 # ===========================================================================
@@ -497,8 +529,8 @@ def run_all() -> dict[str, Any]:
         ("E2E-08", test_e2e_08_vla_delivery_and_margin_shield),
         ("E2E-09", test_e2e_09_subscription_expiry_passive_reactivation),
         ("E2E-10", test_e2e_10_customer_memory_and_reorder),
-        ("E2E-11", test_e2e_11_programmatic_seo_geo_indexnow),
-        ("E2E-12", test_e2e_12_inbound_magnet_isolated_conversion),
+        ("E2E-11", test_e2e_11_security_robots_and_tokenless_scan),
+        ("E2E-12", test_e2e_12_zero_starvation_priority_quota),
     ]
 
     results = []

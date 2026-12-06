@@ -78,6 +78,12 @@ class TenantStageRecord:
     payoneer_link: str | None = None
     payoneer_webhook_verified: bool = False
     payment_confirmed_at: str | None = None
+    # Ödeme webhook teyidi sonrası patron onayı beklemede mi? (Stage 6 → Stage 7 köprüsü)
+    patron_approval_pending: bool = False
+    patron_approved_at: str | None = None
+    # Müşteri Telegram sohbeti (teslimat işçisi için fulfillment_ready kurulumu)
+    customer_chat_id: int | None = None
+    customer_domain: str | None = None
     vla_delivered: bool = False
     vla_report_id: str | None = None
     subscription_expires_at: str | None = None
@@ -364,7 +370,10 @@ class TenantStageMachine:
 
         rec.payoneer_webhook_verified = True
         rec.payment_confirmed_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        rec.current_stage = Stage.STAGE_7_VLA_DELIVERY
+        # Ödeme teyit edildi ama teslimat işçisi patron onayıyla başlar.
+        # Stage 7'e otomatik GEÇİLMEZ — patron /onayla komutuyla tetiklenir.
+        rec.patron_approval_pending = True
+        # current_stage STAGE_6_PAYMENT_VERIFIED'te kalır; patron onayıyla 7'e geçer.
         self._touch(rec)
         self._save()
 
@@ -372,9 +381,74 @@ class TenantStageMachine:
             "ok": True,
             "stage": rec.current_stage.value,
             "payment_confirmed": True,
+            "patron_approval_pending": True,
             "amount": amount,
             "currency": currency,
             "tenant_id": tenant_id,
+            "message": "Ödeme teyit edildi. Teslimat işçisini başlatmak için patron onayı gerekli (/onayla).",
+        }
+
+    # ------------------------------------------------------------------ #
+    # Patron Onayı Köprüsü — Stage 6 → Stage 7
+    # ------------------------------------------------------------------ #
+    def set_customer_link(
+        self, tenant_id: str, chat_id: int, domain: str
+    ) -> dict[str, Any]:
+        """Müşteri Telegram sohbet ID'sini ve domain'ini tenant'a bağla.
+
+        Teslimat işçisi (stage 7) patron onayından sonra fulfillment_ready
+        kurulumu için bu bilgiyi kullanır.
+        """
+        rec = self._get(tenant_id)
+        rec.customer_chat_id = int(chat_id)
+        rec.customer_domain = str(domain)
+        self._touch(rec)
+        self._save()
+        return {
+            "ok": True,
+            "tenant_id": tenant_id,
+            "customer_chat_id": rec.customer_chat_id,
+            "customer_domain": rec.customer_domain,
+        }
+
+    def patron_approve_delivery(self, tenant_id: str) -> dict[str, Any]:
+        """Patron onayıyla teslimat işçisini başlatır (Stage 6 → Stage 7).
+
+        Sadece patron_approval_pending=True olan tenant'lar için çalışır.
+        Onay verildiğinde stage 7'ye geçer ve müşteri sohbet/domain bilgisini döner.
+        """
+        rec = self._get(tenant_id)
+        if not rec.patron_approval_pending:
+            return {
+                "ok": False,
+                "reason": "no_pending_approval",
+                "stage": rec.current_stage.value,
+                "tenant_id": tenant_id,
+            }
+        if not rec.payoneer_webhook_verified:
+            return {
+                "ok": False,
+                "reason": "payment_not_verified",
+                "stage": rec.current_stage.value,
+                "tenant_id": tenant_id,
+            }
+
+        rec.patron_approval_pending = False
+        rec.patron_approved_at = time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
+        )
+        rec.current_stage = Stage.STAGE_7_VLA_DELIVERY
+        self._touch(rec)
+        self._save()
+
+        return {
+            "ok": True,
+            "stage": rec.current_stage.value,
+            "patron_approved_at": rec.patron_approved_at,
+            "customer_chat_id": rec.customer_chat_id,
+            "customer_domain": rec.customer_domain,
+            "tenant_id": tenant_id,
+            "message": "Patron onayı alındı — teslimat işçisi başlatılabilir.",
         }
 
     # ------------------------------------------------------------------ #
