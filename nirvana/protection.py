@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 PROXY_FILE = config.ROOT / "nirvana" / "state" / "proxies.txt"
 _PROXY_FILE_TTL_S = 30.0
 _file_cache: dict[str, Any] = {"mtime": -1.0, "rows": []}
+PROXY_FAIL_THRESHOLD = int(os.getenv("PROXY_FAIL_THRESHOLD", "2") or "2")
 
 _HEALTH_DDL = """
 CREATE TABLE IF NOT EXISTS domain_health (
@@ -209,9 +210,50 @@ def proxies() -> list[str]:
     return seen
 
 
+# --- Katman 3: proxy sağlık takibi (ölmüş proxy'leri atla) -------------------
+
+_PROXY_FAILS: dict[str, int] = {}
+
+
+def record_proxy(proxy: str, ok: bool, *, error: str = "") -> None:
+    """Proxy'nin başarı/arızasını kaydeder; eşiğe ulaşanları 'ölmüş' sayar.
+
+    Başarılı istek sayacı sıfırlar; ardışık hata PROXY_FAIL_THRESHOLD'a
+    ulaştığında proxy pick_proxy() tarafından atlanır.
+    """
+    try:
+        if ok:
+            _PROXY_FAILS.pop(proxy, None)
+            return
+        fails = int(_PROXY_FAILS.get(proxy, 0)) + 1
+        _PROXY_FAILS[proxy] = fails
+        if fails >= max(1, PROXY_FAIL_THRESHOLD):
+            logger.warning(
+                "Proxy atlandı (%s ardışık hata): %s %s",
+                fails, proxy, error,
+            )
+    except Exception:  # noqa: BLE001 — takip hatası istekleri durdurmaz
+        logger.debug("proxy_kayıt_hatası: %s", proxy, exc_info=True)
+
+
+def is_proxy_dead(proxy: str) -> bool:
+    """Proxy eşikten fazla arızalıysa True (pick_proxy tarafından atılır)."""
+    return int(_PROXY_FAILS.get(proxy, 0)) >= max(1, PROXY_FAIL_THRESHOLD)
+
+
+def reset_proxy(proxy: str) -> None:
+    """Proxy'nin arıza sayacını sıfırlar (yeniden denenebilir hale getirir)."""
+    _PROXY_FAILS.pop(proxy, None)
+
+
+def healthy_proxies() -> list[str]:
+    """Corpus'tan ölmemiş proxy'leri döner (protection.proxies() baz alınarak)."""
+    return [p for p in proxies() if not is_proxy_dead(p)]
+
+
 def pick_proxy() -> str | None:
-    """Her istekte havuzdan rastgele; havuz boşsa None (doğrudan, $0)."""
-    pool = proxies()
+    """Her istekte havuzdan rastgele; ölmüşleri atlar; havuz boşsa None (doğrudan, $0)."""
+    pool = healthy_proxies()
     if not pool:
         return None
     return random.choice(pool)
