@@ -100,6 +100,67 @@ services:
       resources:
         limits: { cpus: "0.10", memory: 512M }
 
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: nv-n8n
+    restart: unless-stopped
+    environment:
+      - N8N_HOST=127.0.0.1
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - NODE_ENV=production
+      - N8N_ENFORCE_SETTINGS_FILE_EXECUTIONS=true
+      - GENERIC_TIMEZONE=Europe/Istanbul
+      - DB_TYPE=sqlite
+      - N8N_BASIC_AUTH_ACTIVE=false
+      - N8N_SECURE_COOKIE=false
+    ports:
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - n8n-data:/home/node/.n8n
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 700M }
+
+  calcom:
+    image: calcom/cal.com:latest
+    container_name: nv-calcom
+    restart: unless-stopped
+    depends_on:
+      - calcom-db
+    environment:
+      - DATABASE_URL=postgresql://calcom:${CALCOM_DB_PASSWORD:-degistir}@calcom-db:5432/calcom
+      - DATABASE_URL_SHADOW=postgresql://calcom:${CALCOM_DB_PASSWORD:-degistir}@calcom-db:5432/calcom
+      - DIRECT_URL=postgresql://calcom:${CALCOM_DB_PASSWORD:-degistir}@calcom-db:5432/calcom
+      - NEXTAUTH_SECRET=${CALCOM_NEXTAUTH_SECRET:-degistir-bunu}
+      - NEXTAUTH_URL=${CALCOM_PUBLIC_URL:-http://127.0.0.1:3003}
+      - NEXT_PUBLIC_APP_URL=${CALCOM_PUBLIC_URL:-http://127.0.0.1:3003}
+      - ENCRYPTION_KEY=${CALCOM_ENCRYPTION_KEY:-degistir-bunu-da-32-karakter-}
+      - ORGANIZATIONS_ENABLED=true
+      - NEXT_PUBLIC_SITE_NAME=DevSolve
+      - NEXT_PUBLIC_SITE_DESCRIPTION=Teknik danismanlik randevulari
+    ports:
+      - "127.0.0.1:3003:3000"
+    deploy:
+      resources:
+        limits: { cpus: "0.30", memory: 1200M }
+
+  calcom-db:
+    image: postgres:16-alpine
+    container_name: nv-calcom-db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=calcom
+      - POSTGRES_PASSWORD=${CALCOM_DB_PASSWORD:-degistir}
+      - POSTGRES_DB=calcom
+    volumes:
+      - calcom-db:/var/lib/postgresql/data
+    deploy:
+      resources:
+        limits: { cpus: "0.10", memory: 512M }
+
 volumes:
   documenso-db:
   formbricks-db:
+  n8n-data:
+  calcom-db:
