@@ -1,6 +1,5 @@
 # Rapor 2.1 / 2.2: $0 musteri-hatti servisleri (Oracle Always Free, ARM64)
-# SearXNG + Crawl4AI + Documenso + Formbricks; yalnizca loopback'e acilir,
-# dis kapi mevcut nginx'tir (bkz. nginx-stack.conf ornegi).
+# SearXNG + Crawl4AI + Documenso + Formbricks + n8n + Cal.com
 # RAM butcesi: ~4.2 GB; disk ~2.5 GB. Ana motor (systemd) ile cakismaz.
 services:
   searxng:
@@ -10,9 +9,9 @@ services:
     volumes:
       - ./searxng:/etc/searxng:ro
     ports:
-      - "127.0.0.1:8080:8080"
+      - "141.253.112.81:8080:8080"
     environment:
-      - SEARXNG_BASE_URL=http://127.0.0.1:8080/
+      - SEARXNG_BASE_URL=http://141.253.112.81:8080/
     deploy:
       resources:
         limits: { cpus: "0.20", memory: 700M }
@@ -28,7 +27,7 @@ services:
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     ports:
-      - "127.0.0.1:11235:11235"
+      - "141.253.112.81:11235:11235"
     deploy:
       resources:
         limits: { cpus: "0.35", memory: 1800M, pids: 512 }
@@ -46,11 +45,11 @@ services:
       - NODE_ENV=production
       - DATABASE_URL=postgresql://documenso:${DOCUMENSO_DB_PASSWORD:-degistir}@documenso-db:5432/documenso
       - NEXTAUTH_SECRET=${DOCUMENSO_NEXTAUTH_SECRET:-degistir-bunu}
-      - NEXTAUTH_URL=${DOCUMENSO_PUBLIC_URL:-http://127.0.0.1:3001}
-      - NEXT_PUBLIC_WEBAPP_URL=${DOCUMENSO_PUBLIC_URL:-http://127.0.0.1:3001}
+      - NEXTAUTH_URL=${DOCUMENSO_PUBLIC_URL:-http://141.253.112.81:3001}
+      - NEXT_PUBLIC_WEBAPP_URL=${DOCUMENSO_PUBLIC_URL:-http://141.253.112.81:3001}
       - SECRET=${DOCUMENSO_SECRET:-degistir-bunu-da}
     ports:
-      - "127.0.0.1:3001:3000"
+      - "141.253.112.81:3001:3000"
     deploy:
       resources:
         limits: { cpus: "0.25", memory: 1000M }
@@ -78,10 +77,10 @@ services:
     environment:
       - DATABASE_URL=postgresql://formbricks:${FORMBRICKS_DB_PASSWORD:-degistir}@formbricks-db:5432/formbricks
       - NEXTAUTH_SECRET=${FORMBRICKS_NEXTAUTH_SECRET:-degistir-bunu}
-      - NEXTAUTH_URL=${FORMBRICKS_PUBLIC_URL:-http://127.0.0.1:3002}
-      - WEBAPP_URL=${FORMBRICKS_PUBLIC_URL:-http://127.0.0.1:3002}
+      - NEXTAUTH_URL=${FORMBRICKS_PUBLIC_URL:-http://141.253.112.81:3002}
+      - WEBAPP_URL=${FORMBRICKS_PUBLIC_URL:-http://141.253.112.81:3002}
     ports:
-      - "127.0.0.1:3002:3000"
+      - "141.253.112.81:3002:3000"
     deploy:
       resources:
         limits: { cpus: "0.20", memory: 1000M }
@@ -105,7 +104,7 @@ services:
     container_name: nv-n8n
     restart: unless-stopped
     environment:
-      - N8N_HOST=127.0.0.1
+      - N8N_HOST=141.253.112.81
       - N8N_PORT=5678
       - N8N_PROTOCOL=http
       - NODE_ENV=production
@@ -115,7 +114,7 @@ services:
       - N8N_BASIC_AUTH_ACTIVE=false
       - N8N_SECURE_COOKIE=false
     ports:
-      - "127.0.0.1:5678:5678"
+      - "141.253.112.81:5678:5678"
     volumes:
       - n8n-data:/home/node/.n8n
     deploy:
@@ -133,14 +132,14 @@ services:
       - DATABASE_URL_SHADOW=postgresql://calcom:${CALCOM_DB_PASSWORD:-degistir}@calcom-db:5432/calcom
       - DIRECT_URL=postgresql://calcom:${CALCOM_DB_PASSWORD:-degistir}@calcom-db:5432/calcom
       - NEXTAUTH_SECRET=${CALCOM_NEXTAUTH_SECRET:-degistir-bunu}
-      - NEXTAUTH_URL=${CALCOM_PUBLIC_URL:-http://127.0.0.1:3003}
-      - NEXT_PUBLIC_APP_URL=${CALCOM_PUBLIC_URL:-http://127.0.0.1:3003}
+      - NEXTAUTH_URL=${CALCOM_PUBLIC_URL:-http://141.253.112.81:3003}
+      - NEXT_PUBLIC_APP_URL=${CALCOM_PUBLIC_URL:-http://141.253.112.81:3003}
       - ENCRYPTION_KEY=${CALCOM_ENCRYPTION_KEY:-degistir-bunu-da-32-karakter-}
       - ORGANIZATIONS_ENABLED=true
       - NEXT_PUBLIC_SITE_NAME=DevSolve
       - NEXT_PUBLIC_SITE_DESCRIPTION=Teknik danismanlik randevulari
     ports:
-      - "127.0.0.1:3003:3000"
+      - "141.253.112.81:3003:3000"
     deploy:
       resources:
         limits: { cpus: "0.30", memory: 1200M }
