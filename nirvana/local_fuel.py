@@ -294,32 +294,51 @@ def _http_get(url: str, *, timeout: float = 30.0,
         proxy = protection.pick_proxy()
     except Exception:  # noqa: BLE001 — proxy katmanı hatası isteği düşürmez
         proxy = None
-    try:
-        with httpx.Client(
-            timeout=httpx.Timeout(timeout, connect=min(10.0, timeout)),
-            follow_redirects=True,
-            headers=headers,
-            proxy=proxy,  # httpx >= 0.27; eski sürümde TypeError -> fallback
-        ) as client:
-            chunks: list[bytes] = []
-            total = 0
-            with client.stream("GET", url) as response:
-                if response.status_code >= 400:
-                    protection.record(url, False, error=f"http_{response.status_code}")
-                    return None
-                for chunk in response.iter_bytes():
-                    total += len(chunk)
-                    if total > max_bytes:
-                        break
-                    chunks.append(chunk)
-        protection.record(url, True)
-        return b"".join(chunks)
-    except TypeError:
-        return _http_get_plain(url, timeout=timeout, max_bytes=max_bytes, headers=headers)
-    except Exception as exc:  # noqa: BLE001 — liste servisi düşerse kaynak atlanır
-        protection.record(url, False, error=f"{type(exc).__name__}")
-        logger.info("local_fuel GET hatası %s: %s", url, str(exc)[:120])
-        return None
+
+    # Deneme sırası: (1) seçilen proxy, (2) doğrudan bağlantı (fail-open).
+    tried: list[str | None] = []
+    if proxy is not None:
+        tried.append(proxy)
+    tried.append(None)
+
+    last_error: str | None = None
+    for attempt_proxy in tried:
+        try:
+            with httpx.Client(
+                timeout=httpx.Timeout(timeout, connect=min(10.0, timeout)),
+                follow_redirects=True,
+                headers=headers,
+                proxy=attempt_proxy,  # httpx >= 0.27; eski sürümde TypeError -> fallback
+            ) as client:
+                chunks: list[bytes] = []
+                total = 0
+                with client.stream("GET", url) as response:
+                    if response.status_code >= 400:
+                        protection.record(url, False, error=f"http_{response.status_code}")
+                        return None
+                    for chunk in response.iter_bytes():
+                        total += len(chunk)
+                        if total > max_bytes:
+                            break
+                        chunks.append(chunk)
+            # Başarılı: proxy sayacını temizle
+            if attempt_proxy:
+                protection.record_proxy(attempt_proxy, True)
+            protection.record(url, True)
+            return b"".join(chunks)
+        except TypeError:
+            # eski httpx proxy parametresini desteklemiyor -> düz indirme
+            return _http_get_plain(url, timeout=timeout, max_bytes=max_bytes, headers=headers)
+        except Exception as exc:  # noqa: BLE001 — liste servisi düşerse kaynak atlanır
+            last_error = f"{type(exc).__name__}: {exc}"[:160]
+            if attempt_proxy:
+                protection.record_proxy(attempt_proxy, False, error=last_error)
+                logger.info("local_fuel proxy_atlanıyor %s: %s", attempt_proxy, last_error[:120])
+            # bir sonraki adaya (doğrudan) devam et
+
+    protection.record(url, False, error=last_error or "http_failed")
+    logger.info("local_fuel GET hatası %s: %s", url, str(last_error or "")[:120])
+    return None
 
 
 def _http_get_plain(url: str, *, timeout: float, max_bytes: int,

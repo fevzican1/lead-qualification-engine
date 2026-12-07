@@ -168,49 +168,79 @@ def fetch(
         page.error = "circuit_open"
         page.elapsed_ms = int((time.monotonic() - started) * 1000)
         return page
+
+    # Katman 3: proxy rotasyonu + ölü-proxy atlama.
+    # Deneme sırası: (1) seçilen proxy, (2) doğrudan bağlantı (fail-open, asla kilitlenmez).
+    proxy = None
     try:
-        # Katman 3: havuzdan rastgele proxy ile oturum (havuz boşsa doğrudan).
+        proxy = protection.pick_proxy()
+    except Exception:  # noqa: BLE001 — proxy katmanı hatası isteği düşürmez
         proxy = None
+
+    tried: list[str | None] = []
+    if proxy is not None:
+        tried.append(proxy)
+    tried.append(None)  # son çare: doğrudan (proxy yoksa tek deneme)
+
+    last_error: str | None = None
+    for attempt_proxy in tried:
         try:
-            proxy = protection.pick_proxy()
-        except Exception:  # noqa: BLE001 — proxy katmanı hatası isteği düşürmez
-            proxy = None
-        client = session(who, proxy=proxy)
-        kwargs: dict[str, Any] = {"timeout": float(timeout), "headers": _headers(headers)}
-        if data is not None:
-            kwargs["data"] = data
-        if backend() == "curl_cffi":
-            kwargs["allow_redirects"] = bool(allow_redirects)
-        else:
-            kwargs["follow_redirects"] = bool(allow_redirects)
-        verb = method.upper()
-        if verb == "HEAD":
-            response = client.head(url, **kwargs)
-        elif verb == "POST":
-            response = client.post(url, **kwargs)
-        else:
-            response = client.get(url, **kwargs)
-        page.status = int(getattr(response, "status_code", 0) or 0)
-        # Sonucu şaltere yaz: kalıcı 4xx/5xx/429 domain'i soğutur.
-        if page.status:
-            protection.record(
-                url, page.status < 400,
-                error=f"http_{page.status}" if page.status >= 400 else "",
-            )
-        page.headers = {
-            str(k).lower(): str(v)
-            for k, v in dict(getattr(response, "headers", {}) or {}).items()
-        }
-        raw = getattr(response, "text", "") or ""
-        if max_bytes and len(raw) > max_bytes:
-            raw = raw[:max_bytes]
-            page.truncated = True
-        page.text = raw
-        final = getattr(response, "url", None)
-        if final:
-            page.url = str(final)
-    except Exception as exc:  # noqa: BLE001 — ağ hatası çağıranı durdurmaz
-        page.error = f"{type(exc).__name__}: {exc}"[:200]
+            client = session(who, proxy=attempt_proxy)
+            kwargs: dict[str, Any] = {
+                "timeout": float(timeout),
+                "headers": _headers(headers),
+            }
+            if data is not None:
+                kwargs["data"] = data
+            if backend() == "curl_cffi":
+                kwargs["allow_redirects"] = bool(allow_redirects)
+            else:
+                kwargs["follow_redirects"] = bool(allow_redirects)
+            verb = method.upper()
+            if verb == "HEAD":
+                response = client.head(url, **kwargs)
+            elif verb == "POST":
+                response = client.post(url, **kwargs)
+            else:
+                response = client.get(url, **kwargs)
+
+            # Başarılı yanıt: proxy'yi temizle (başarı sayacı sıfırlanır).
+            if attempt_proxy:
+                protection.record_proxy(attempt_proxy, True)
+
+            page.status = int(getattr(response, "status_code", 0) or 0)
+            # Sonucu şaltere yaz: kalıcı 4xx/5xx/429 domain'i soğutur.
+            if page.status:
+                protection.record(
+                    url, page.status < 400,
+                    error=f"http_{page.status}" if page.status >= 400 else "",
+                )
+            page.headers = {
+                str(k).lower(): str(v)
+                for k, v in dict(getattr(response, "headers", {}) or {}).items()
+            }
+            raw = getattr(response, "text", "") or ""
+            if max_bytes and len(raw) > max_bytes:
+                raw = raw[:max_bytes]
+                page.truncated = True
+            page.text = raw
+            final = getattr(response, "url", None)
+            if final:
+                page.url = str(final)
+            page.elapsed_ms = int((time.monotonic() - started) * 1000)
+            return page
+        except Exception as exc:  # noqa: BLE001 — ağ hatası çağıranı durdurmaz
+            last_error = f"{type(exc).__name__}: {exc}"[:200]
+            if attempt_proxy:
+                # Ölü proxy'yi işaretle ve bir başkasını dene / doğrudan geç.
+                protection.record_proxy(attempt_proxy, False, error=last_error)
+                logger.debug(
+                    "proxy_atlanıyor %s -> %s", attempt_proxy, last_error[:120]
+                )
+            # bir sonraki adaya (doğrudan) devam et
+
+    # Tüm denemeler başarısız oldu — asla istisna fırlatmaz, Page.error doldurulur.
+    page.error = last_error or "proxy_request_failed"
     page.elapsed_ms = int((time.monotonic() - started) * 1000)
     return page
 
