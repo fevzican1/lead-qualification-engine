@@ -542,6 +542,7 @@ def require_live_telegram_link(start: str = "") -> str:
 WEBCHAT_PUBLIC_URL: str = _get("WEBCHAT_PUBLIC_URL", "").strip().rstrip("/")
 WEBCHAT_PORT: int = _get_int("WEBCHAT_PORT", 8765)
 WEBCHAT_BIND_HOST: str = _get("WEBCHAT_BIND_HOST", "127.0.0.1").strip() or "127.0.0.1"
+DSR_BASE_URL: str = _get("DSR_BASE_URL", "").strip().rstrip("/")
 
 
 def webchat_link(session: str = "") -> str:
