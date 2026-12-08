@@ -1,0 +1,66 @@
+name: deploy-stack
+
+# Customer funnel services (SearXNG + Crawl4AI + Documenso + Formbricks + n8n + Cal.com)
+# Oracle ARM VM'ye SSH üzerinden gönderilir ve başlatılır. Panel işlemleri
+# (Documenso API anahtarı/şablon, Formbricks anketi) bu workflow'un çıktısı
+# canlı olduktan sonra bir kez yapılır.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'oracle/stack/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-stack
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HOST: ${{ secrets.ORACLE_HOST }}
+      USER: ${{ secrets.ORACLE_USER }}
+      SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SSH anahtarı hazırla
+        run: |
+          set -euo pipefail
+          if [ -z "${HOST:-}" ] || [ -z "${USER:-}" ] || [ -z "${SSH_KEY:-}" ]; then
+            echo "::error::ORACLE_HOST / ORACLE_USER / ORACLE_SSH_KEY secret'ları tanımlı değil."
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/oracle.key
+          chmod 600 ~/.ssh/oracle.key
+          ssh-keyscan -T 8 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Stack dosyalarını yükle (scp)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/stack
+          cp oracle/stack/docker-compose.stack.yml /tmp/stack/
+          cp oracle/stack/deploy_stack.sh /tmp/stack/
+          # Repo CRLF olabilir; .sh heredoc'ları bozmasın diye LF'ye çevir.
+          sed -i 's/\r$//' /tmp/stack/docker-compose.stack.yml /tmp/stack/deploy_stack.sh
+          ssh -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
+              -o ConnectTimeout=12 -o BatchMode=yes \
+              "${USER}@${HOST}" 'sudo mkdir -p /opt/devsolve/oracle/stack && sudo chown -R $USER:$USER /opt/devsolve/oracle/stack'
+          scp -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
+              -o ConnectTimeout=12 -o BatchMode=yes \
+              /tmp/stack/docker-compose.stack.yml /tmp/stack/deploy_stack.sh \
+              "${USER}@${HOST}:/opt/devsolve/oracle/stack/"
+
+      - name: Stack başlat (Docker + compose)
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
+              -o ConnectTimeout=20 -o BatchMode=yes \
+              "${USER}@${HOST}" 'sudo bash /opt/devsolve/oracle/stack/deploy_stack.sh'
