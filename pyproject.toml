@@ -51,10 +51,8 @@ filterwarnings = [
     "error",
 ]
 # CI'de skip/skipif/pytest.skip() tamamen yasak: bypass yok.
-
-[tool.pytest.ini_options.python_functions]
 # Parametrelendirilmiş teste boş veri kümesi gelirse atlama yok — hata fırlatılır.
-empty_parameter_set_mark = "error"
+empty_parameter_set_mark = "fail_at_collect"
 
 [tool.setuptools]
 packages = ["nirvana", "core", "services", "tools"]
