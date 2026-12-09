@@ -44,10 +44,15 @@ services:
     environment:
       - NODE_ENV=production
       - DATABASE_URL=postgresql://documenso:${DOCUMENSO_DB_PASSWORD:-degistir}@documenso-db:5432/documenso
+      - NEXT_PRIVATE_DATABASE_URL=postgresql://documenso:${DOCUMENSO_DB_PASSWORD:-degistir}@documenso-db:5432/documenso
+      - NEXT_PRIVATE_DIRECT_DATABASE_URL=postgresql://documenso:${DOCUMENSO_DB_PASSWORD:-degistir}@documenso-db:5432/documenso
       - NEXTAUTH_SECRET=${DOCUMENSO_NEXTAUTH_SECRET:-degistir-bunu}
       - NEXTAUTH_URL=${DOCUMENSO_PUBLIC_URL:-http://141.253.112.81:3001}
       - NEXT_PUBLIC_WEBAPP_URL=${DOCUMENSO_PUBLIC_URL:-http://141.253.112.81:3001}
       - SECRET=${DOCUMENSO_SECRET:-degistir-bunu-da}
+      - NEXT_PRIVATE_ENCRYPTION_KEY=${DOCUMENSO_ENCRYPTION_KEY:-degistir-bunu-32-karakter-min-key}
+      - NEXT_PRIVATE_ENCRYPTION_SECONDARY_KEY=${DOCUMENSO_ENCRYPTION_SECONDARY_KEY:-degistir-bunu-da-32-karakter-min-key}
+      - NEXT_PRIVATE_INTERNAL_WEBAPP_URL=http://localhost:3000
     ports:
       - "3001:3000"
     deploy:
