@@ -35,7 +35,7 @@ YML
   echo "    settings.yml olusturuldu (secret_key'i degistirin)"
 fi
 
-echo "==> 3/5 Stack baslatiliyor (SearXNG + Crawl4AI + Documenso + Formbricks + n8n + Cal.com)"
+echo "==> 3/5 Stack baslatiliyor (SearXNG + Crawl4AI + Documenso + n8n)"
 cd "$STACK_DIR"
 docker compose -f docker-compose.stack.yml up -d
 
@@ -52,13 +52,10 @@ add_env CRAWL4AI_URL "http://127.0.0.1:11235"
 add_env DOCUMENSO_URL "http://127.0.0.1:3001"
 add_env DOCUMENSO_CREATE_PATH "/envelope/create"
 add_env DOCUMENSO_DISTRIBUTE_PATH "/envelope/distribute"
-add_env FORMBRICKS_URL "http://127.0.0.1:3002"
 add_env N8N_WEBHOOK_URL "http://127.0.0.1:5678/webhook/"
-add_env BOOKING_URL "http://127.0.0.1:3003"
-add_env CALCOM_BOOKING_URL "http://127.0.0.1:3003"
 
 echo "==> 5/5 Saglik ozeti"
-for pair in "nv-searxng 8080" "nv-crawl4ai 11235" "nv-documenso 3001" "nv-formbricks 3002" "nv-n8n 5678" "nv-calcom 3003"; do
+for pair in "nv-searxng 8080" "nv-crawl4ai 11235" "nv-documenso 3001" "nv-n8n 5678"; do
   set -- $pair
   name="$1"; port="$2"
   code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$port/" || echo "000")
@@ -72,12 +69,8 @@ Sonraki adimlar (panel islemleri — bir kez):
      sablon olustur -> Settings > API Keys -> anahtari .env'de DOCUMENSO_API_KEY'e yaz
      (v2 anahtari "api_" ile baslar; Authorization basligina ham yazilir).
   2) Documenso sablon ID'sini .env'de DOCUMENSO_TEMPLATE_ID'ye ekle.
-  3) Formbricks (http://127.0.0.1:3002) hesabi ac -> onboarding anketi olustur ->
-     linkteki ID'yi .env'de FORMBRICKS_SURVEY_ID'ye ekle.
-  4) n8n (http://127.0.0.1:5678) hesabi ac -> workflow olustur -> webhook node'u
+  3) n8n (http://127.0.0.1:5678) hesabi ac -> workflow olustur -> webhook node'u
      ekle -> webhook URL'sini .env'de N8N_WEBHOOK_URL'ye ekle.
-  5) Cal.com (http://127.0.0.1:3003) hesabi ac -> etkinlik tipi olustur ->
-     randevu linkini .env'de BOOKING_URL veya CALCOM_BOOKING_URL'ye ekle.
-  6) Dis erisim icin nginx ornegi: oracle/stack/nginx-stack.conf
-  7) Motoru yeniden baslat: sudo systemctl restart nirvana-pipeline nirvana-salesbot
+  4) Dis erisim icin nginx ornegi: oracle/stack/nginx-stack.conf
+  5) Motoru yeniden baslat: sudo systemctl restart nirvana-pipeline nirvana-salesbot
 EOF

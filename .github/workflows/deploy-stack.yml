@@ -1,9 +1,9 @@
 name: deploy-stack
 
-# Customer funnel services (SearXNG + Crawl4AI + Documenso + Formbricks + n8n + Cal.com)
+# Customer funnel services (SearXNG + Crawl4AI + Documenso + n8n)
 # Oracle ARM VM'ye SSH üzerinden gönderilir ve başlatılır. Panel işlemleri
-# (Documenso API anahtarı/şablon, Formbricks anketi) bu workflow'un çıktısı
-# canlı olduktan sonra bir kez yapılır.
+# (Documenso API anahtarı/şablon) bu workflow'un çıktısı canlı olduktan
+# sonra bir kez yapılır.
 
 on:
   workflow_dispatch:

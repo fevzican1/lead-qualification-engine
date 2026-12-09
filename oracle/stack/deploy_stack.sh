@@ -15,13 +15,6 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 systemctl enable --now docker >/dev/null 2>&1 || true
 
-# amd64-only imajlar (formbricks, calcom) Oracle ARM64'te QEMU ile calisir.
-if [ ! -x /usr/bin/qemu-x86_64-static ]; then
-  echo "==> qemu-user-static + binfmt kuruluyor (amd64 imaj emulasyonu)"
-  apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qemu-user-static binfmt-support
-fi
-
 STACK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE="$STACK_DIR/docker-compose.stack.yml"
 
@@ -39,11 +32,6 @@ DOCUMENSO_NEXTAUTH_SECRET=$(gen 32)
 DOCUMENSO_SECRET=$(gen 32)
 DOCUMENSO_ENCRYPTION_KEY=$(gen 32)
 DOCUMENSO_ENCRYPTION_SECONDARY_KEY=$(gen 32)
-FORMBRICKS_DB_PASSWORD=$(gen 24)
-FORMBRICKS_NEXTAUTH_SECRET=$(gen 32)
-CALCOM_DB_PASSWORD=$(gen 24)
-CALCOM_NEXTAUTH_SECRET=$(gen 32)
-CALCOM_ENCRYPTION_KEY=$(gen 32)
 SEARXNG_SECRET=$(gen 32)
 
 # Idempotent: only regenerate if the file is missing or still carries the placeholder.
@@ -55,13 +43,6 @@ DOCUMENSO_SECRET=$DOCUMENSO_SECRET
 DOCUMENSO_ENCRYPTION_KEY=$DOCUMENSO_ENCRYPTION_KEY
 DOCUMENSO_ENCRYPTION_SECONDARY_KEY=$DOCUMENSO_ENCRYPTION_SECONDARY_KEY
 DOCUMENSO_PUBLIC_URL=http://141.253.112.81:3001
-FORMBRICKS_DB_PASSWORD=$FORMBRICKS_DB_PASSWORD
-FORMBRICKS_NEXTAUTH_SECRET=$FORMBRICKS_NEXTAUTH_SECRET
-FORMBRICKS_PUBLIC_URL=http://141.253.112.81:3002
-CALCOM_DB_PASSWORD=$CALCOM_DB_PASSWORD
-CALCOM_NEXTAUTH_SECRET=$CALCOM_NEXTAUTH_SECRET
-CALCOM_ENCRYPTION_KEY=$CALCOM_ENCRYPTION_KEY
-CALCOM_PUBLIC_URL=http://141.253.112.81:3003
 ENV
   chmod 600 "$STACK_DIR/.env"
   echo "    stack .env written (strong secrets)"
@@ -84,12 +65,12 @@ ui:
   static_use_hash: true
 YML
 
-echo "==> Starting stack (SearXNG + Crawl4AI + Documenso + Formbricks + n8n + Cal.com)"
+echo "==> Starting stack (SearXNG + Crawl4AI + Documenso + n8n)"
 cd "$STACK_DIR"
 docker compose -f docker-compose.stack.yml up -d
 
 echo "==> Health summary"
-for pair in "nv-searxng 8080" "nv-crawl4ai 11235" "nv-documenso 3001" "nv-formbricks 3002" "nv-n8n 5678" "nv-calcom 3003"; do
+for pair in "nv-searxng 8080" "nv-crawl4ai 11235" "nv-documenso 3001" "nv-n8n 5678"; do
   set -- $pair
   name="$1"; port="$2"
   code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "http://127.0.0.1:$port/" || echo "000")
