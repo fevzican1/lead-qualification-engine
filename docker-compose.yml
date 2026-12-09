@@ -37,7 +37,8 @@ services:
       - .env
     environment:
       OLLAMA_HOST: http://ollama:11434
-      OLLAMA_MODEL: deepseek-r1:14b
+      # OLLAMA_MODEL is set via .env file (OLLAMA_MODEL=qwen2.5:7b)
+      # Remove hardcoded value to use .env: OLLAMA_MODEL=qwen2.5:7b
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     command: python -c "import time,subprocess,os; os.chdir('/app'); subprocess.Popen(['python','telegram_sales_bot.py']); subprocess.call(['python','auto_runner.py'])"
 
