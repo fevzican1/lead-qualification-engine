@@ -34,7 +34,7 @@
 
 | v1 Rapor bölümü | Projede karşılığı | Durum |
 |---|---|---|
-| 1. OCI Always Free / idle koruması | `nirvana/idle_guard.py` + `nirvana-idleguard.timer` (10 dk) | **Zaten canlı** |
+| 1. OCI Always Free / idle koruması | Kodu sistemden kaldırıldı | **Kaldırıldı** |
 | 2.1 SearXNG + Crawl4AI zenginleştirme | `nirvana/enrich_web.py` (yeni) — dosya cache TTL 168s | **Bu güncellemede eklendi** |
 | 2.2 Documenso e-imza | `nirvana/esign_documenso.py` (yeni, **v2 envelope API**) + `contract_pack.pack_text` köprüsü | **Bu güncellemede eklendi** |
 | 2.2 Formbricks onboarding | `nirvana/formbricks_onboarding.py` (yeni) + `onboarding_agent.welcome_packet` köprüsü | **Bu güncellemede eklendi** |

@@ -380,9 +380,6 @@ jobs:
           from nirvana import watchdog_quota_agent as w
           print("watchdog kota:", w.quota_snapshot())
           print("cooldown:", w.in_cooldown())
-          from nirvana import idle_guard as ig
-          print("idle_guard dry-run:", ig.run_batch(dry_run=True)["verdict"],
-                "| esikler:", ig.FLOOR_PCT, "-", ig.CEIL_PCT)
           from nirvana import keepalive_guard as kg
           print("keepalive penceresi:", kg.load_state().get("last_activity") or "kayit yok",
                 "| esik gun:", kg.THRESHOLD_DAYS)

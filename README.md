@@ -25,7 +25,7 @@
 | U | `multi_service_runner` | Oracle VM | olay bazlı |
 | V | `free_captcha_solver` | GitHub Actions | `*/4 * * * *` |
 | AL | `keepalive_guard` | GitHub Actions | günlük `0 6 * * *` |
-| AM | `idle_guard` | Oracle VM | `*/10 * * * *` |
+| — | — | — | — |
 
 - Kayıt defteri: `nirvana/nirvana.yaml` — tek doğruluk kaynağı (host, schedule, entrypoint).
 - CLI: `python -m nirvana.runner <modul>` (tüm lane'ler), `--list` ile envanter.
@@ -38,7 +38,7 @@
 | Kriter | Mekanizma |
 |--------|-----------|
 | GitHub Actions 60 gün pasifleşme | `nirvana/keepalive_guard.py` + `.github/workflows/keepalive.yml`: son depo etkinliği ölçülür, pencere (20–40 gün) dolunca contents API ile mikro commit atılır. Boşluk bırakılmaz, maliyet $0. |
-| OCI Always-Free idle geri alımı | `nirvana/idle_guard.py` + `oracle/nirvana-idleguard.timer` (10 dk): CPU/bellek alt eşiğin (%20) altına düşerse **Nice=19** hafif sentetik yük üretilir; `watchdog_quota_agent` üst tavanı (%85) korur. İkisi ne bosta kalır ne limite dayanır. |
+| — | — | — | — |
 | Cron kademelendirme (3-4 saat keşif; 30/40/60 dk modüller) | `oracle/dispatch_hub.py` `DISPATCH_MATRIX` + `oracle/nirvana-dispatch.timer` (1 saat): CDX filoları 3-3.5-4 saat (birbirinden ayrık, cascade yok), discovery-pipeline 1 saat, watchdog'lar 30 dk, payload_optimizer 40 dk, enterprise-feed 60 dk, ağır zincir 2 saat. GitHub cron'u yedek katman. |
 | Acil yakıt ikmali (kuyruk <100) | `nirvana/queue_fuel_guard.py`: `CRITICAL_WATERMARK=100`, `EMERGENCY_ADD=500`; kritikte `EMERGENCY_REFILL_REQUIRED` bayrağı + `workflow_dispatch` ile `refill_batch=500`. |
 | Telegram flood/ban koruması | `flood_guard.py` (hız sınırı + `RetryAfter` kapısı, bot havuzu dağıtımı) + opsiyonel **Local Bot API** (`telegram_bot_api.py`, `docker-compose.yml`): dakikada-30-mesaj ve 20 MB sınırı kalkar, sunucu sağlıksızsa otomatik buluta düşer. Kurulum: `oracle/TELEGRAM_LOCAL_BOT_API.md`. |

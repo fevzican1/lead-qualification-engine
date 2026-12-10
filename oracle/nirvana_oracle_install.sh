@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Nirvana Oracle VM canlıya alma (Always-Free kotasını koruyan kurulum).
+# Nirvana Oracle VM canlıya alma (PAYG ortamında Always-Free kaynak limitlerini koruyan kurulum).
 # Tek seferlik, root ile:  sudo bash oracle/nirvana_oracle_install.sh
 set -euo pipefail
 
@@ -35,13 +35,13 @@ if [ -n "${PAYONEER_LINK:-}" ]; then
   safe="${PAYONEER_LINK//&/\\&}"
   touch "$APP_DIR/.env"
   if grep -q '^PAYONEER_PAYMENT_URL=' "$APP_DIR/.env"; then
-    sed -i "s|^PAYONEER_PAYMENT_URL=.*|PAYONEER_PAYMENT_URL=${safe}|" "$APP_DIR/.env"
+    sed -i "s|^PAYONEER_PAYMENT_URL=.*|PAYONEER_PAYMENT_URL=${safe}\vert{}" "$APP_DIR/.env"
   else
     printf 'PAYONEER_PAYMENT_URL=%s\n' "${PAYONEER_LINK}" >> "$APP_DIR/.env"
   fi
-  grep -q '^PAYMENT_CURRENCY=' "$APP_DIR/.env" || printf 'PAYMENT_CURRENCY=EUR\n' >> "$APP_DIR/.env"
+  grep -q '^PAYMENT_CURRENCY=' "$APP_DIR/.env" \vert{}\vert{} printf 'PAYMENT_CURRENCY=EUR\n' >> "$APP_DIR/.env"
   # Tutar 5000 EUR: hem yeni kurulumda yazılır hem mevcut .env güncellenir (sed).
-  grep -q '^PAYMENT_AMOUNT=' "$APP_DIR/.env" && sed -i 's|^PAYMENT_AMOUNT=.*|PAYMENT_AMOUNT=5000|' "$APP_DIR/.env" || printf 'PAYMENT_AMOUNT=5000\n' >> "$APP_DIR/.env"
+  grep -q '^PAYMENT_AMOUNT=' "$APP_DIR/.env" && sed -i 's|^PAYMENT_AMOUNT=.*|PAYMENT_AMOUNT=5000|' "$APP_DIR/.env" \vert{}\vert{} printf 'PAYMENT_AMOUNT=5000\n' >> "$APP_DIR/.env"
   echo "PAYONEER_PAYMENT_URL güncellendi."
 else
   echo "PAYONEER_LINK verilmedi — .env'deki mevcut link korunuyor."
@@ -68,24 +68,24 @@ print("OK — captcha_queue:", sf.CAPTCHA_QUEUE_NAME, "| max_workers=2 | $0 (par
 PY
 
 echo "[5/6] systemd unit + timer kurulumu"
-for f in nirvana-watchdog.service nirvana-watchdog.timer nirvana-supervisor.service nirvana-supervisor.timer nirvana-idleguard.service nirvana-idleguard.timer nirvana-anti-idle.service nirvana-anti-idle.timer nirvana-delivery.service nirvana-delivery.timer nirvana-deliveryworker.service nirvana-deliveryworker.timer nirvana-linkedin.service nirvana-linkedin.timer nirvana-captcha.service nirvana-captcha.timer nirvana-dispatch.service nirvana-dispatch.timer nirvana-salesbot.service nirvana-pipeline.service nirvana-fuel.service nirvana-fuel.timer nirvana-jobwatch.service nirvana-jobwatch.timer nirvana-sentinel.service nirvana-sentinel.timer nirvana-quality.service nirvana-quality.timer nirvana-autopilot.service; do
+for f in nirvana-watchdog.service nirvana-watchdog.timer nirvana-supervisor.service nirvana-supervisor.timer nirvana-anti-idle.service nirvana-anti-idle.timer nirvana-delivery.service nirvana-delivery.timer nirvana-deliveryworker.service nirvana-deliveryworker.timer nirvana-linkedin.service nirvana-linkedin.timer nirvana-captcha.service nirvana-captcha.timer nirvana-dispatch.service nirvana-dispatch.timer nirvana-salesbot.service nirvana-pipeline.service nirvana-fuel.service nirvana-fuel.timer nirvana-jobwatch.service nirvana-jobwatch.timer nirvana-sentinel.service nirvana-sentinel.timer nirvana-quality.service nirvana-quality.timer nirvana-autopilot.service; do
   # 217/USER kok nedeni: /etc'deki ESKI unit'te 'User=devsolve' kalmissa ve
   # VM'de o kullanici yoksa timer hic calismaz. install dosyayi ezer.
   install -m 644 "$UNIT_SRC/$f" /etc/systemd/system/
 done
+# Eski kurulumdan kalmışsa idleguard servis ve timer'ını temizle
+systemctl disable --now nirvana-idleguard.timer nirvana-idleguard.service 2>/dev/null || true
+rm -f /etc/systemd/system/nirvana-idleguard.timer /etc/systemd/system/nirvana-idleguard.service
 systemctl daemon-reload
 # Eski icerikle damgalanmis failed durumu yeni icerikle de 'failed' gorunebilir;
 # timer'lari temiz baslat (satis hatti bu sira durmaz: salesbot/pipeline ayri).
-for u in nirvana-watchdog nirvana-idleguard nirvana-anti-idle nirvana-delivery nirvana-deliveryworker nirvana-linkedin nirvana-captcha nirvana-dispatch nirvana-fuel nirvana-jobwatch nirvana-sentinel nirvana-quality; do
+for u in nirvana-watchdog nirvana-anti-idle nirvana-delivery nirvana-deliveryworker nirvana-linkedin nirvana-captcha nirvana-dispatch nirvana-fuel nirvana-jobwatch nirvana-sentinel nirvana-quality; do
   systemctl reset-failed "$u.service" 2>/dev/null || true
 done
 systemctl daemon-reload
 
 echo "[5.5/6] Dispatch hub derleme kontrolü"
 "$APP_DIR/.venv/bin/python" -m py_compile "$APP_DIR/oracle/dispatch_hub.py"
-
-echo "[5.6/6] idle_guard dry-run (OCI Always-Free idle geri alım koruması canlı test)"
-"$APP_DIR/.venv/bin/python" -m nirvana.runner idle_guard --no-notify
 
 echo "[5.65/6] İç yakıt motoru (local_fuel) kuru çalışma — ağ/DB yazımı YOK"
 "$APP_DIR/.venv/bin/python" -m nirvana.runner local_fuel --self-test
@@ -111,86 +111,4 @@ echo "[6/6] Modülleri canlıya alma (KESİNTİSİZ devir: yeni hat önce başla
 # göndermiyor ve günlük kota 0'da kalıyordu (canlı arıza 2026-09: gün boyu
 # 0 form, kuyruk 2500).
 systemctl enable nirvana-pipeline.service 2>/dev/null || true
-systemctl reset-failed nirvana-pipeline.service 2>/dev/null || true
-systemctl restart nirvana-pipeline.service || true
-# Type=notify: READY=1 gelene kadar durum "activating" olur — bekle.
-PIPE_OK=""
-for _ in $(seq 1 20); do
-  PIPE_OK="$(systemctl is-active nirvana-pipeline.service || true)"
-  [ "${PIPE_OK}" = "active" ] && break
-  sleep 2
-done
-echo "form hattı: ${PIPE_OK}"
-if [ "${PIPE_OK}" = "active" ]; then
-  echo "form hattı canlı: nirvana-pipeline.service (Type=notify + WatchdogSec, kendi kendini onarır)"
-  # Yeni hat DOĞRULANDIKTAN sonra legacy kopya kapatılır (çift gönderim olmasın).
-  for legacy in devsolve-bot.service devsolve-runner.service; do
-    if systemctl list-unit-files "$legacy" 2>/dev/null | grep -q "^${legacy}"; then
-      systemctl disable --now "$legacy" 2>/dev/null || true
-      echo "$legacy devre dışı (çift çalışma önlendi)"
-    fi
-  done
-else
-  # Form hattı ASLA boş kalmaz: yeni birim ayağa kalkmadıysa legacy kopya
-  # (aynı auto_runner döngüsü) çalışır durumda bırakılır. Sert çıkış YOK.
-  echo "UYARI: nirvana-pipeline.service ${PIPE_OK} — legacy form hattı korunuyor" >&2
-  systemctl --no-pager -l status nirvana-pipeline.service | head -20 || true
-  journalctl -u nirvana-pipeline.service -n 20 --no-pager -o cat || true
-  for legacy in devsolve-runner.service devsolve-bot.service; do
-    if systemctl list-unit-files "$legacy" 2>/dev/null | grep -q "^${legacy}"; then
-      systemctl enable --now "$legacy" 2>/dev/null || true
-      echo "$legacy yedek olarak aktif (form hattı kesintisiz)"
-    fi
-  done
-fi
-systemctl enable --now nirvana-watchdog.timer
-systemctl enable --now nirvana-supervisor.timer
-systemctl enable --now nirvana-idleguard.timer
-systemctl enable --now nirvana-anti-idle.timer
-systemctl enable --now nirvana-delivery.timer
-systemctl enable --now nirvana-deliveryworker.timer
-systemctl enable --now nirvana-linkedin.timer
-systemctl enable --now nirvana-captcha.timer
-systemctl enable --now nirvana-dispatch.timer
-# İÇ YAKIT: dış (GitHub/CDN) feed'e bağımlı olmadan Tranco/CDX/tohum beslemesi.
-systemctl enable --now nirvana-fuel.timer
-# İŞ BEKÇİSİ: 1 dk tarama; kök neden müdahalesi (chromium/port/WAL);
-# 5 dk otonom onarım; REBOOT YOK — tıkalı servis yalnızca systemctl restart.
-systemctl enable --now nirvana-jobwatch.timer
-# ÜST AKIL: 30 sn tarama; 6 katman skorlanır, yalnızca 2 tur kırmızı + cooldown
-# dolu bileşen tek başına onarılır; sağlıklı bileşenlere dokunulmaz, REBOOT YOK.
-systemctl enable --now nirvana-sentinel.timer
-# AKILLI KALİTE: 5 dk tarama; en kritik 3 satır başta 13 satır ölçülür,
-# yalnızca arızalı satır kendi bekçisine delege edilir (REBOOT YOK).
-systemctl enable --now nirvana-quality.timer
-# TMUX OTOPILOT: sentinel + kalite denetim tmux OTURUMLARINDA 7/24 AKTIF.
-# supervisor (nirvana-autopilot.service) oturumlari 60sn'de bir denetler;
-# systemd timer'lari emniyet agi olarak kalir (singleton lock cakismayi onler).
-echo "[5.69/6] TMUX otopilot — sentinel + quality oturumlari (aktif 7/24)"
-if ! command -v tmux >/dev/null 2>&1; then
-  apt-get install -y tmux >/dev/null 2>&1 || {
-    apt-get update -qq >/dev/null 2>&1 || true
-    apt-get install -y tmux >/dev/null 2>&1 || true
-  }
-fi
-if command -v tmux >/dev/null 2>&1; then
-  bash "$APP_DIR/oracle/tmux_autopilot.sh" up || true
-else
-  echo "UYARI: tmux kurulamadi — sentinel/quality systemd timer ile calisiyor" >&2
-fi
-systemctl enable --now nirvana-autopilot.service || true
-bash "$APP_DIR/oracle/tmux_autopilot.sh" status || true
-# İlk tur hemen çalışsın: rezervuar taze kurulumda da dolu başlar.
-systemctl start nirvana-fuel.service 2>/dev/null || true
-# Satis botu: Type=notify + WatchdogSec. Import zinciri eksikse (ornek:
-# heartbeat.py pakette yok) servis sessizce dusuyordu; artik acikca patlar.
-if ! systemctl enable --now nirvana-salesbot.service; then
-  echo "HATA: nirvana-salesbot.service baslamadi — satis botu CANLI DEGIL" >&2
-  systemctl --no-pager -l status nirvana-salesbot.service | head -30 || true
-  journalctl -u nirvana-salesbot.service -n 40 --no-pager -o cat || true
-  exit 1
-fi
-
-systemctl list-timers 'nirvana-*' --no-pager
-echo "TMUX otopilot: $(tmux ls 2>/dev/null | tr '\n' ' ' || echo 'yok')"
-echo "NIRVANA ORACLE LIVE — form hattı (nirvana-pipeline: keşif+nitelendirme+400 form/gün), watchdog 5dk, idle_guard 10dk (Always-Free koruması), delivery haftalık, teslimat işçisi 2 saatte bir, captcha worker 10dk (max 2), dispatch hub 1dk tick (CDX feed dilimleri 1/2/4/5dk; diğer modüller 30dk-24sa), İÇ YAKIT 30dk (Tranco/CDX/tohum -> hot_fuel.db; hedef siteye istek YOK), İŞ BEKÇİSİ 5dk (kuyruk+yakıt+form+webchat; iş durursa restart+sahibe tek mesaj), ÜST AKIL 30sn (6 katman skor; yalnızca arızalı bileşen izole onarım, REBOOT YOK), AKILLI KALİTE 5dk (13 satır: form kanıt + demo ödeme + teslimat infaz sağlığı başta; delege onarım, REBOOT YOK), TMUX OTOPILOT (sentinel+quality tmux oturumlarında 7/24 aktif; supervisor 60sn denetim, timer'lar emniyet ağı)."
+systemctl reset-

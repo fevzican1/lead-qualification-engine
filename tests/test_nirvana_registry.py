@@ -38,7 +38,7 @@ def test_host_assignment_matches_architecture():
                       "linkedin_router", "contract_pack", "github_orchestrator",
                       "multi_service_runner", "forget_guard", "proof_card",
                       "queue_fuel_guard", "anti_spam_cadence", "interaction_tracker",
-                      "delivery_worker", "stealth_former", "idle_guard",
+                      "delivery_worker", "stealth_former",
                       "free_captcha_solver", "free_captcha_worker",
                       "local_fuel", "job_watchdog", "sentinel", "quality_audit"}
 
@@ -107,7 +107,6 @@ def test_idleguard_unit_low_priority_and_bounded():
     # Sentetik yük gerçek işi asla aç bırakmaz: en düşük öncelik + sınırlı bellek.
     assert "Nice=19" in text
     assert "MemoryMax=" in text
-    assert "idle_guard" in text
 
 
 def test_payment_defaults_are_5000_eur():
