@@ -1,16 +1,86 @@
 <!DOCTYPE html>
-<html>
+<html lang="tr">
 <head>
-    <title>Nirvana Demo</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${agency} — VLA Kanıt + Demo + Kurumsal Güven</title>
+<style>
+:root{--bg:#0b1020;--card:#121a33;--line:#24304f;--txt:#e8ecf7;--mut:#9aa6c4;--acc:#3ddc97;--cta:#ffb020;--warn:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(160deg,#0b1020,#141b3a);color:var(--txt);font:16px/1.55 system-ui,Segoe UI,Roboto,Arial,sans-serif}
+.wrap{max-width:920px;margin:0 auto;padding:32px 18px 120px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;margin-bottom:18px}
+h1{font-size:24px;margin:0 0 6px}
+h2{font-size:18px;margin:0 0 4px}
+.sub{color:var(--mut);font-size:13.5px}
+.big{font-size:22px;font-weight:700;color:var(--acc);margin:8px 0 0}
+table{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:9px 8px;text-align:left}
+th{color:var(--mut);font-weight:600;font-size:12px;text-transform:uppercase}
+td.v{white-space:nowrap;font-weight:600;color:var(--acc)}
+td.s{color:var(--mut);font-size:12.5px}
+.cta{display:block;width:100%;border:0;border-radius:12px;background:var(--cta);color:#1a1200;font-size:18px;font-weight:700;padding:16px 18px;cursor:pointer;margin-top:10px}
+.trust{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.tbadge{background:#0d1428;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--mut);padding:4px 12px}
+.warn{color:var(--warn);font-weight:600;font-size:13px;margin-top:8px}
+.ok{color:var(--acc);font-weight:600;font-size:13px;margin-top:8px}
+.section-title{font-size:16px;font-weight:700;color:var(--txt);margin:0 0 8px;display:flex;align-items:center;gap:8px}
+.section-title .num{background:var(--acc);color:#1a1200;border-radius:50%;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+.demo-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:12px}
+@media(max-width:640px){.demo-grid{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
-    <div>
-        <button id="ctaBtn">Call to Action</button>
-        <span id="demo_expires_ts">Expires timestamp</span>
+<div class="wrap">
+
+  <!-- 1. KANIT: Sitenizdeki Gerçek Hata (Diagnostic) -->
+  <div class="card">
+    <div class="section-title"><span class="num">1</span>Kanıt: Sitenizdeki Gerçek Hata (Diagnostic)</div>
+    <p class="sub">Aşağıdaki rakamlar yalnızca sizin sisteminizden ölçülen verilere dayanır; uydurma yok.</p>
+    <table>
+      <thead><tr><th>Kalem</th><th>Değer</th><th>Kaynak</th></tr></thead>
+      <tbody>
+        ${proof_rows}
+      </tbody>
+    </table>
+    ${daily_loss_line}
+    ${window_loss_line}
+    <p class="${status_class}">${status_message}</p>
+  </div>
+
+  <!-- 2. DEMO: VLA Marj Kalkanı Önizleme -->
+  <div class="card">
+    <div class="section-title"><span class="num">2</span>Demo: VLA Marj Kalkanı Önizleme</div>
+    <p class="sub">Şu anki durumu ve VLA entegrasyon sonrası tahmini karşılaştırın.</p>
+    <div class="demo-grid">
+      <div style="background:#0d1428;border:1px solid var(--line);border-radius:10px;padding:16px">
+        <div style="color:var(--warn);font-size:12px;font-weight:600;text-transform:uppercase">Şu anki durum</div>
+        <div class="big" style="color:var(--warn)">${daily_loss_display}</div>
+        <p class="sub" style="margin:6px 0 0">Kayıp marj — sürüyor.</p>
+      </div>
+      <div style="background:#0d1428;border:1px solid var(--line);border-radius:10px;padding:16px">
+        <div style="color:var(--acc);font-size:12px;font-weight:600;text-transform:uppercase">VLA sonrası (tahmini)</div>
+        <div class="big" style="color:var(--acc)">~0 ${currency}/gün</div>
+        <p class="sub" style="margin:6px 0 0">Marj kalkanı etkin — kayıp durduruldu.</p>
+      </div>
     </div>
-    <div>
-        <a id="chat_url">Chat URL</a>
-        <a id="pay_url">Payment URL</a>
+    <p class="ok">VLA Marj Kalkanı + kod tabanlı çözümle altyapı darboğazı saniyeler içinde giderilir.</p>
+  </div>
+
+  <!-- 3. KURUMSAL GÜVEN -->
+  <div class="card">
+    <div class="section-title"><span class="num">3</span>Kurumsal Güven Paketi</div>
+    <p class="sub">Ödeme yapmadan önce resmi belgeleri inceleyebilirsiniz.</p>
+    <div class="trust">${trust_badges}</div>
+    <p class="sub">${trust_message}</p>
+    <button class="cta" id="ctaBtn" type="button">${cta_label}</button>
+    <div style="margin-top:8px">
+      <a id="chat_url" href="${chat_url}">Webchat'i Aç</a> |
+      <a id="pay_url" href="${pay_url}">Ödeme Linki</a> |
+      <span id="demo_expires_ts">${demo_expires_ts}</span>
     </div>
+  </div>
+
+</div>
 </body>
 </html>

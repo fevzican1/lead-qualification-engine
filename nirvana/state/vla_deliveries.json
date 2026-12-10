@@ -1,1 +1,805 @@
-{}
+[
+  {
+    "tenant_id": "tenant_x",
+    "domain": "example.com",
+    "delivery_id": "VLA-tenant_x-example.com-1796912562",
+    "rollback_id": "ROLLBACK-6cfd1b211031",
+    "delivered_at": "2026-12-10T14:22:42Z",
+    "demo_mode": false,
+    "demo_url": "/demo?t=tenant_x-example.com-1796912562",
+    "diagnostics": {
+      "dom_ms": 2500,
+      "slow_count": 1,
+      "bad_count": 2
+    },
+    "shock": {
+      "ok": true,
+      "band_pct": "10-12",
+      "loss": {
+        "loss_band_pct": "10-12",
+        "severity": 6,
+        "basis": {
+          "dom_ms": 2500,
+          "slow_count": 1,
+          "bad_count": 2
+        }
+      },
+      "revenue_eur": 22000.0,
+      "currency": "EUR",
+      "daily_loss": 2420.0,
+      "window_days": 15,
+      "window_loss": 36300.0,
+      "headline": "Her gun ortalama 2,420 EUR kaybediyorsunuz.",
+      "punch": "Bu altyapi bu kaybi saniyeler icinde kapatir.",
+      "headline_en": "You are losing an average of 2,420 EUR per day.",
+      "punch_en": "This infrastructure closes that leak within seconds.",
+      "issue": "odeme adimi guven kirilmasi + altyapi yavashligi",
+      "report_id": "VLA-tenant_x-example.com-1796912562",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "2500 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Yavas istek sayisi (olculdu)",
+          "value": "1",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Hatali istek sayisi (olculdu)",
+          "value": "2",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "2,420 EUR",
+          "source": "aylik ciro x %10-12 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "36,300 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ],
+      "disclaimer": "Rakamlar yalnizca olculmus tarayici verisinden turetilmistir; tahmin bandi acikca belirtilmistir.",
+      "generated_at": "2026-12-10T14:22:42Z"
+    },
+    "margin_shield": {
+      "ok": true,
+      "band_pct": "10-12",
+      "daily_loss_eur": 2420.0,
+      "window_loss_eur": 36300.0,
+      "revenue_eur": 22000.0,
+      "headline": "Her gun ortalama 2,420 EUR kaybediyorsunuz.",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "2500 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Yavas istek sayisi (olculdu)",
+          "value": "1",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Hatali istek sayisi (olculdu)",
+          "value": "2",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "2,420 EUR",
+          "source": "aylik ciro x %10-12 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "36,300 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ]
+    },
+    "summary": "Her gun ortalama 2,420 EUR kaybediyorsunuz. Bu altyapi bu kaybi saniyeler icinde kapatir.",
+    "trust_pack": {
+      "nda": "Gizlilik Sözleşmesi (Pre-signed) — example.com\nBu belge, form gönderiminde otomatik olarak hazırlanmış ve onaylanmış bir Gizlilik Sözleşmesi temsil eder.\nMüşteri tarafında herhangi bir further action gerektirmediği sürece, SLA ve hizmet başlama koşulları bu belge ile\nözde consider edilmiş sayılır.\n\nPre-signed Gizlilik Sözleşmesi (NDA) — {who} için otomatik hazırlanmıştır.\nİlgili tarafların gizlilik yükümlülükleri bu sözleşme ile erfüllt edilmiş sayılır.\n",
+      "sla": "Hizmet Seviyesi Taahhüdü (SLA) — example.com\n1) Kapsam: Whitelabel ortaklık lisansı ve otomatize teslimat altyapısı.\n2) Kurulum süresi: Ödeme teyidi alınan 5.000 EUR anda 24 saat içinde altyapı provisioning başlar.\n3) Performans kriterleri: Weekly infrastructure sweep; herhangi bir SLA ihlali 48 saat içinde raporlanır.\n4) Cezai şartlar: SLA şartları çerçevesinde Whitelabel altyapısı teslim edildiğinde Payoneer escrow onaylanır.\n\nSLA metni: Sistemin ne kadar sürede kurulacağını, performans kriterlerini ve hedeflenen çıktıların gerçekleşmemesi\ndurumu geçerli olacak cezai şartları net bir şekilde belirler.\n",
+      "proforma_invoice": "Proforma Fatura — example.com\nTutar: 5.000 EUR (tek seferlik Whitelabel ortaklık lisans bedeli)\nÖdeme kanalı: Payoneer B2B Ödeme Güvenliği (escrow havuzu)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi.\n\nFiyatlandırma süreçlerinde hiçbir sözlü bilgilendirme yapılmaz; doğrudan 5.000 EUR\nresmi proforma fatura düzenlenir.\n",
+      "payoneer_escrow": "Payoneer B2B Ödeme Güvencesi — example.com\nÖdeme kanalı: uluslararası geçerliliğe sahip B2B escrow altyapısı (Payoneer)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi, ücretsiz deneme taleplerini\nanlamsız kılarken %100 finansal emniyet sağlar.\n\nFiyatlandırma: Sözleşme herhangi bir sözlü bilgilendirme içermez; doğrudan 5.000 EUR tutarında fatura\ndüzenlenir ve Payoneer escrow havuzuna bağlanır.\n"
+    },
+    "audit_id": "AUDIT-b987e88e598f",
+    "status": "delivered"
+  },
+  {
+    "tenant_id": "tenant_y",
+    "domain": "demo.example.com",
+    "delivery_id": "VLA-tenant_y-demo.example.com-1796912562",
+    "rollback_id": "ROLLBACK-1b718e3ecd73",
+    "delivered_at": "2026-12-10T14:22:42Z",
+    "demo_mode": true,
+    "demo_url": "/demo?t=tenant_y-demo.example.com-1796912562",
+    "diagnostics": {
+      "dom_ms": 3000
+    },
+    "shock": {
+      "ok": true,
+      "band_pct": "5-8",
+      "loss": {
+        "loss_band_pct": "5-8",
+        "severity": 1,
+        "basis": {
+          "dom_ms": 3000,
+          "slow_count": 0,
+          "bad_count": 0
+        }
+      },
+      "revenue_eur": 22000.0,
+      "currency": "EUR",
+      "daily_loss": 1430.0,
+      "window_days": 15,
+      "window_loss": 21450.0,
+      "headline": "Her gun ortalama 1,430 EUR kaybediyorsunuz.",
+      "punch": "Bu altyapi bu kaybi saniyeler icinde kapatir.",
+      "headline_en": "You are losing an average of 1,430 EUR per day.",
+      "punch_en": "This infrastructure closes that leak within seconds.",
+      "issue": "odeme adimi guven kirilmasi + altyapi yavashligi",
+      "report_id": "VLA-tenant_y-demo.example.com-1796912562",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "3000 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "1,430 EUR",
+          "source": "aylik ciro x %5-8 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "21,450 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ],
+      "disclaimer": "Rakamlar yalnizca olculmus tarayici verisinden turetilmistir; tahmin bandi acikca belirtilmistir.",
+      "generated_at": "2026-12-10T14:22:42Z"
+    },
+    "margin_shield": {
+      "ok": true,
+      "band_pct": "5-8",
+      "daily_loss_eur": 1430.0,
+      "window_loss_eur": 21450.0,
+      "revenue_eur": 22000.0,
+      "headline": "Her gun ortalama 1,430 EUR kaybediyorsunuz.",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "3000 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "1,430 EUR",
+          "source": "aylik ciro x %5-8 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "21,450 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ]
+    },
+    "summary": "Her gun ortalama 1,430 EUR kaybediyorsunuz. Bu altyapi bu kaybi saniyeler icinde kapatir.",
+    "trust_pack": {
+      "nda": "Gizlilik Sözleşmesi (Pre-signed) — demo.example.com\nBu belge, form gönderiminde otomatik olarak hazırlanmış ve onaylanmış bir Gizlilik Sözleşmesi temsil eder.\nMüşteri tarafında herhangi bir further action gerektirmediği sürece, SLA ve hizmet başlama koşulları bu belge ile\nözde consider edilmiş sayılır.\n\nPre-signed Gizlilik Sözleşmesi (NDA) — {who} için otomatik hazırlanmıştır.\nİlgili tarafların gizlilik yükümlülükleri bu sözleşme ile erfüllt edilmiş sayılır.\n",
+      "sla": "Hizmet Seviyesi Taahhüdü (SLA) — demo.example.com\n1) Kapsam: Whitelabel ortaklık lisansı ve otomatize teslimat altyapısı.\n2) Kurulum süresi: Ödeme teyidi alınan 5.000 EUR anda 24 saat içinde altyapı provisioning başlar.\n3) Performans kriterleri: Weekly infrastructure sweep; herhangi bir SLA ihlali 48 saat içinde raporlanır.\n4) Cezai şartlar: SLA şartları çerçevesinde Whitelabel altyapısı teslim edildiğinde Payoneer escrow onaylanır.\n\nSLA metni: Sistemin ne kadar sürede kurulacağını, performans kriterlerini ve hedeflenen çıktıların gerçekleşmemesi\ndurumu geçerli olacak cezai şartları net bir şekilde belirler.\n",
+      "proforma_invoice": "Proforma Fatura — demo.example.com\nTutar: 5.000 EUR (tek seferlik Whitelabel ortaklık lisans bedeli)\nÖdeme kanalı: Payoneer B2B Ödeme Güvenliği (escrow havuzu)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi.\n\nFiyatlandırma süreçlerinde hiçbir sözlü bilgilendirme yapılmaz; doğrudan 5.000 EUR\nresmi proforma fatura düzenlenir.\n",
+      "payoneer_escrow": "Payoneer B2B Ödeme Güvencesi — demo.example.com\nÖdeme kanalı: uluslararası geçerliliğe sahip B2B escrow altyapısı (Payoneer)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi, ücretsiz deneme taleplerini\nanlamsız kılarken %100 finansal emniyet sağlar.\n\nFiyatlandırma: Sözleşme herhangi bir sözlü bilgilendirme içermez; doğrudan 5.000 EUR tutarında fatura\ndüzenlenir ve Payoneer escrow havuzuna bağlanır.\n"
+    },
+    "audit_id": "AUDIT-427d27380912",
+    "status": "delivered"
+  },
+  {
+    "tenant_id": "tenant_x",
+    "domain": "example.com",
+    "delivery_id": "VLA-tenant_x-example.com-1796912589",
+    "rollback_id": "ROLLBACK-c3395500b5b6",
+    "delivered_at": "2026-12-10T14:23:09Z",
+    "demo_mode": false,
+    "demo_url": "/demo?t=tenant_x-example.com-1796912589",
+    "diagnostics": {
+      "dom_ms": 2500,
+      "slow_count": 1,
+      "bad_count": 2
+    },
+    "shock": {
+      "ok": true,
+      "band_pct": "10-12",
+      "loss": {
+        "loss_band_pct": "10-12",
+        "severity": 6,
+        "basis": {
+          "dom_ms": 2500,
+          "slow_count": 1,
+          "bad_count": 2
+        }
+      },
+      "revenue_eur": 22000.0,
+      "currency": "EUR",
+      "daily_loss": 2420.0,
+      "window_days": 15,
+      "window_loss": 36300.0,
+      "headline": "Her gun ortalama 2,420 EUR kaybediyorsunuz.",
+      "punch": "Bu altyapi bu kaybi saniyeler icinde kapatir.",
+      "headline_en": "You are losing an average of 2,420 EUR per day.",
+      "punch_en": "This infrastructure closes that leak within seconds.",
+      "issue": "odeme adimi guven kirilmasi + altyapi yavashligi",
+      "report_id": "VLA-tenant_x-example.com-1796912589",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "2500 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Yavas istek sayisi (olculdu)",
+          "value": "1",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Hatali istek sayisi (olculdu)",
+          "value": "2",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "2,420 EUR",
+          "source": "aylik ciro x %10-12 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "36,300 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ],
+      "disclaimer": "Rakamlar yalnizca olculmus tarayici verisinden turetilmistir; tahmin bandi acikca belirtilmistir.",
+      "generated_at": "2026-12-10T14:23:09Z"
+    },
+    "margin_shield": {
+      "ok": true,
+      "band_pct": "10-12",
+      "daily_loss_eur": 2420.0,
+      "window_loss_eur": 36300.0,
+      "revenue_eur": 22000.0,
+      "headline": "Her gun ortalama 2,420 EUR kaybediyorsunuz.",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "2500 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Yavas istek sayisi (olculdu)",
+          "value": "1",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Hatali istek sayisi (olculdu)",
+          "value": "2",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "2,420 EUR",
+          "source": "aylik ciro x %10-12 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "36,300 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ]
+    },
+    "summary": "Her gun ortalama 2,420 EUR kaybediyorsunuz. Bu altyapi bu kaybi saniyeler icinde kapatir.",
+    "trust_pack": {
+      "nda": "Gizlilik Sözleşmesi (Pre-signed) — example.com\nBu belge, form gönderiminde otomatik olarak hazırlanmış ve onaylanmış bir Gizlilik Sözleşmesi temsil eder.\nMüşteri tarafında herhangi bir further action gerektirmediği sürece, SLA ve hizmet başlama koşulları bu belge ile\nözde consider edilmiş sayılır.\n\nPre-signed Gizlilik Sözleşmesi (NDA) — {who} için otomatik hazırlanmıştır.\nİlgili tarafların gizlilik yükümlülükleri bu sözleşme ile erfüllt edilmiş sayılır.\n",
+      "sla": "Hizmet Seviyesi Taahhüdü (SLA) — example.com\n1) Kapsam: Whitelabel ortaklık lisansı ve otomatize teslimat altyapısı.\n2) Kurulum süresi: Ödeme teyidi alınan 5.000 EUR anda 24 saat içinde altyapı provisioning başlar.\n3) Performans kriterleri: Weekly infrastructure sweep; herhangi bir SLA ihlali 48 saat içinde raporlanır.\n4) Cezai şartlar: SLA şartları çerçevesinde Whitelabel altyapısı teslim edildiğinde Payoneer escrow onaylanır.\n\nSLA metni: Sistemin ne kadar sürede kurulacağını, performans kriterlerini ve hedeflenen çıktıların gerçekleşmemesi\ndurumu geçerli olacak cezai şartları net bir şekilde belirler.\n",
+      "proforma_invoice": "Proforma Fatura — example.com\nTutar: 5.000 EUR (tek seferlik Whitelabel ortaklık lisans bedeli)\nÖdeme kanalı: Payoneer B2B Ödeme Güvenliği (escrow havuzu)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi.\n\nFiyatlandırma süreçlerinde hiçbir sözlü bilgilendirme yapılmaz; doğrudan 5.000 EUR\nresmi proforma fatura düzenlenir.\n",
+      "payoneer_escrow": "Payoneer B2B Ödeme Güvencesi — example.com\nÖdeme kanalı: uluslararası geçerliliğe sahip B2B escrow altyapısı (Payoneer)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi, ücretsiz deneme taleplerini\nanlamsız kılarken %100 finansal emniyet sağlar.\n\nFiyatlandırma: Sözleşme herhangi bir sözlü bilgilendirme içermez; doğrudan 5.000 EUR tutarında fatura\ndüzenlenir ve Payoneer escrow havuzuna bağlanır.\n"
+    },
+    "audit_id": "AUDIT-c5547893b710",
+    "status": "rolled_back",
+    "rolled_back_at": "2026-12-10T14:23:09Z"
+  },
+  {
+    "tenant_id": "tenant_y",
+    "domain": "demo.example.com",
+    "delivery_id": "VLA-tenant_y-demo.example.com-1796912589",
+    "rollback_id": "ROLLBACK-be0041ae42be",
+    "delivered_at": "2026-12-10T14:23:09Z",
+    "demo_mode": true,
+    "demo_url": "/demo?t=tenant_y-demo.example.com-1796912589",
+    "diagnostics": {
+      "dom_ms": 3000
+    },
+    "shock": {
+      "ok": true,
+      "band_pct": "5-8",
+      "loss": {
+        "loss_band_pct": "5-8",
+        "severity": 1,
+        "basis": {
+          "dom_ms": 3000,
+          "slow_count": 0,
+          "bad_count": 0
+        }
+      },
+      "revenue_eur": 22000.0,
+      "currency": "EUR",
+      "daily_loss": 1430.0,
+      "window_days": 15,
+      "window_loss": 21450.0,
+      "headline": "Her gun ortalama 1,430 EUR kaybediyorsunuz.",
+      "punch": "Bu altyapi bu kaybi saniyeler icinde kapatir.",
+      "headline_en": "You are losing an average of 1,430 EUR per day.",
+      "punch_en": "This infrastructure closes that leak within seconds.",
+      "issue": "odeme adimi guven kirilmasi + altyapi yavashligi",
+      "report_id": "VLA-tenant_y-demo.example.com-1796912589",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "3000 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "1,430 EUR",
+          "source": "aylik ciro x %5-8 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "21,450 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ],
+      "disclaimer": "Rakamlar yalnizca olculmus tarayici verisinden turetilmistir; tahmin bandi acikca belirtilmistir.",
+      "generated_at": "2026-12-10T14:23:09Z"
+    },
+    "margin_shield": {
+      "ok": true,
+      "band_pct": "5-8",
+      "daily_loss_eur": 1430.0,
+      "window_loss_eur": 21450.0,
+      "revenue_eur": 22000.0,
+      "headline": "Her gun ortalama 1,430 EUR kaybediyorsunuz.",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "3000 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "1,430 EUR",
+          "source": "aylik ciro x %5-8 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "21,450 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ]
+    },
+    "summary": "Her gun ortalama 1,430 EUR kaybediyorsunuz. Bu altyapi bu kaybi saniyeler icinde kapatir.",
+    "trust_pack": {
+      "nda": "Gizlilik Sözleşmesi (Pre-signed) — demo.example.com\nBu belge, form gönderiminde otomatik olarak hazırlanmış ve onaylanmış bir Gizlilik Sözleşmesi temsil eder.\nMüşteri tarafında herhangi bir further action gerektirmediği sürece, SLA ve hizmet başlama koşulları bu belge ile\nözde consider edilmiş sayılır.\n\nPre-signed Gizlilik Sözleşmesi (NDA) — {who} için otomatik hazırlanmıştır.\nİlgili tarafların gizlilik yükümlülükleri bu sözleşme ile erfüllt edilmiş sayılır.\n",
+      "sla": "Hizmet Seviyesi Taahhüdü (SLA) — demo.example.com\n1) Kapsam: Whitelabel ortaklık lisansı ve otomatize teslimat altyapısı.\n2) Kurulum süresi: Ödeme teyidi alınan 5.000 EUR anda 24 saat içinde altyapı provisioning başlar.\n3) Performans kriterleri: Weekly infrastructure sweep; herhangi bir SLA ihlali 48 saat içinde raporlanır.\n4) Cezai şartlar: SLA şartları çerçevesinde Whitelabel altyapısı teslim edildiğinde Payoneer escrow onaylanır.\n\nSLA metni: Sistemin ne kadar sürede kurulacağını, performans kriterlerini ve hedeflenen çıktıların gerçekleşmemesi\ndurumu geçerli olacak cezai şartları net bir şekilde belirler.\n",
+      "proforma_invoice": "Proforma Fatura — demo.example.com\nTutar: 5.000 EUR (tek seferlik Whitelabel ortaklık lisans bedeli)\nÖdeme kanalı: Payoneer B2B Ödeme Güvenliği (escrow havuzu)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi.\n\nFiyatlandırma süreçlerinde hiçbir sözlü bilgilendirme yapılmaz; doğrudan 5.000 EUR\nresmi proforma fatura düzenlenir.\n",
+      "payoneer_escrow": "Payoneer B2B Ödeme Güvencesi — demo.example.com\nÖdeme kanalı: uluslararası geçerliliğe sahip B2B escrow altyapısı (Payoneer)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi, ücretsiz deneme taleplerini\nanlamsız kılarken %100 finansal emniyet sağlar.\n\nFiyatlandırma: Sözleşme herhangi bir sözlü bilgilendirme içermez; doğrudan 5.000 EUR tutarında fatura\ndüzenlenir ve Payoneer escrow havuzuna bağlanır.\n"
+    },
+    "audit_id": "AUDIT-9a804ec04b60",
+    "status": "delivered"
+  },
+  {
+    "tenant_id": "tenant_x",
+    "domain": "example.com",
+    "delivery_id": "VLA-tenant_x-example.com-1796913379",
+    "rollback_id": "ROLLBACK-86ca1431c04a",
+    "delivered_at": "2026-12-10T14:36:19Z",
+    "demo_mode": false,
+    "demo_url": "/demo?t=tenant_x-example.com-1796913379",
+    "diagnostics": {
+      "dom_ms": 2500,
+      "slow_count": 1,
+      "bad_count": 2
+    },
+    "shock": {
+      "ok": true,
+      "band_pct": "10-12",
+      "loss": {
+        "loss_band_pct": "10-12",
+        "severity": 6,
+        "basis": {
+          "dom_ms": 2500,
+          "slow_count": 1,
+          "bad_count": 2
+        }
+      },
+      "revenue_eur": 22000.0,
+      "currency": "EUR",
+      "daily_loss": 2420.0,
+      "window_days": 15,
+      "window_loss": 36300.0,
+      "headline": "Her gun ortalama 2,420 EUR kaybediyorsunuz.",
+      "punch": "Bu altyapi bu kaybi saniyeler icinde kapatir.",
+      "headline_en": "You are losing an average of 2,420 EUR per day.",
+      "punch_en": "This infrastructure closes that leak within seconds.",
+      "issue": "odeme adimi guven kirilmasi + altyapi yavashligi",
+      "report_id": "VLA-tenant_x-example.com-1796913379",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "2500 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Yavas istek sayisi (olculdu)",
+          "value": "1",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Hatali istek sayisi (olculdu)",
+          "value": "2",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "2,420 EUR",
+          "source": "aylik ciro x %10-12 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "36,300 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ],
+      "disclaimer": "Rakamlar yalnizca olculmus tarayici verisinden turetilmistir; tahmin bandi acikca belirtilmistir.",
+      "generated_at": "2026-12-10T14:36:19Z"
+    },
+    "margin_shield": {
+      "ok": true,
+      "band_pct": "10-12",
+      "daily_loss_eur": 2420.0,
+      "window_loss_eur": 36300.0,
+      "revenue_eur": 22000.0,
+      "headline": "Her gun ortalama 2,420 EUR kaybediyorsunuz.",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "2500 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Yavas istek sayisi (olculdu)",
+          "value": "1",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Hatali istek sayisi (olculdu)",
+          "value": "2",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "2,420 EUR",
+          "source": "aylik ciro x %10-12 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "36,300 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ]
+    },
+    "summary": "Her gun ortalama 2,420 EUR kaybediyorsunuz. Bu altyapi bu kaybi saniyeler icinde kapatir.",
+    "trust_pack": {
+      "nda": "Gizlilik Sözleşmesi (Pre-signed) — example.com\nBu belge, form gönderiminde otomatik olarak hazırlanmış ve onaylanmış bir Gizlilik Sözleşmesi temsil eder.\nMüşteri tarafında herhangi bir further action gerektirmediği sürece, SLA ve hizmet başlama koşulları bu belge ile\nözde consider edilmiş sayılır.\n\nPre-signed Gizlilik Sözleşmesi (NDA) — {who} için otomatik hazırlanmıştır.\nİlgili tarafların gizlilik yükümlülükleri bu sözleşme ile erfüllt edilmiş sayılır.\n",
+      "sla": "Hizmet Seviyesi Taahhüdü (SLA) — example.com\n1) Kapsam: Whitelabel ortaklık lisansı ve otomatize teslimat altyapısı.\n2) Kurulum süresi: Ödeme teyidi alınan 5.000 EUR anda 24 saat içinde altyapı provisioning başlar.\n3) Performans kriterleri: Weekly infrastructure sweep; herhangi bir SLA ihlali 48 saat içinde raporlanır.\n4) Cezai şartlar: SLA şartları çerçevesinde Whitelabel altyapısı teslim edildiğinde Payoneer escrow onaylanır.\n\nSLA metni: Sistemin ne kadar sürede kurulacağını, performans kriterlerini ve hedeflenen çıktıların gerçekleşmemesi\ndurumu geçerli olacak cezai şartları net bir şekilde belirler.\n",
+      "proforma_invoice": "Proforma Fatura — example.com\nTutar: 5.000 EUR (tek seferlik Whitelabel ortaklık lisans bedeli)\nÖdeme kanalı: Payoneer B2B Ödeme Güvenliği (escrow havuzu)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi.\n\nFiyatlandırma süreçlerinde hiçbir sözlü bilgilendirme yapılmaz; doğrudan 5.000 EUR\nresmi proforma fatura düzenlenir.\n",
+      "payoneer_escrow": "Payoneer B2B Ödeme Güvencesi — example.com\nÖdeme kanalı: uluslararası geçerliliğe sahip B2B escrow altyapısı (Payoneer)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi, ücretsiz deneme taleplerini\nanlamsız kılarken %100 finansal emniyet sağlar.\n\nFiyatlandırma: Sözleşme herhangi bir sözlü bilgilendirme içermez; doğrudan 5.000 EUR tutarında fatura\ndüzenlenir ve Payoneer escrow havuzuna bağlanır.\n"
+    },
+    "audit_id": "AUDIT-2dad25149326",
+    "status": "rolled_back",
+    "rolled_back_at": "2026-12-10T14:36:19Z"
+  },
+  {
+    "tenant_id": "tenant_y",
+    "domain": "demo.example.com",
+    "delivery_id": "VLA-tenant_y-demo.example.com-1796913379",
+    "rollback_id": "ROLLBACK-3b0c00688fee",
+    "delivered_at": "2026-12-10T14:36:19Z",
+    "demo_mode": true,
+    "demo_url": "/demo?t=tenant_y-demo.example.com-1796913379",
+    "diagnostics": {
+      "dom_ms": 3000
+    },
+    "shock": {
+      "ok": true,
+      "band_pct": "5-8",
+      "loss": {
+        "loss_band_pct": "5-8",
+        "severity": 1,
+        "basis": {
+          "dom_ms": 3000,
+          "slow_count": 0,
+          "bad_count": 0
+        }
+      },
+      "revenue_eur": 22000.0,
+      "currency": "EUR",
+      "daily_loss": 1430.0,
+      "window_days": 15,
+      "window_loss": 21450.0,
+      "headline": "Her gun ortalama 1,430 EUR kaybediyorsunuz.",
+      "punch": "Bu altyapi bu kaybi saniyeler icinde kapatir.",
+      "headline_en": "You are losing an average of 1,430 EUR per day.",
+      "punch_en": "This infrastructure closes that leak within seconds.",
+      "issue": "odeme adimi guven kirilmasi + altyapi yavashligi",
+      "report_id": "VLA-tenant_y-demo.example.com-1796913379",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "3000 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "1,430 EUR",
+          "source": "aylik ciro x %5-8 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "21,450 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ],
+      "disclaimer": "Rakamlar yalnizca olculmus tarayici verisinden turetilmistir; tahmin bandi acikca belirtilmistir.",
+      "generated_at": "2026-12-10T14:36:19Z"
+    },
+    "margin_shield": {
+      "ok": true,
+      "band_pct": "5-8",
+      "daily_loss_eur": 1430.0,
+      "window_loss_eur": 21450.0,
+      "revenue_eur": 22000.0,
+      "headline": "Her gun ortalama 1,430 EUR kaybediyorsunuz.",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "3000 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "1,430 EUR",
+          "source": "aylik ciro x %5-8 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "21,450 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ]
+    },
+    "summary": "Her gun ortalama 1,430 EUR kaybediyorsunuz. Bu altyapi bu kaybi saniyeler icinde kapatir.",
+    "trust_pack": {
+      "nda": "Gizlilik Sözleşmesi (Pre-signed) — demo.example.com\nBu belge, form gönderiminde otomatik olarak hazırlanmış ve onaylanmış bir Gizlilik Sözleşmesi temsil eder.\nMüşteri tarafında herhangi bir further action gerektirmediği sürece, SLA ve hizmet başlama koşulları bu belge ile\nözde consider edilmiş sayılır.\n\nPre-signed Gizlilik Sözleşmesi (NDA) — {who} için otomatik hazırlanmıştır.\nİlgili tarafların gizlilik yükümlülükleri bu sözleşme ile erfüllt edilmiş sayılır.\n",
+      "sla": "Hizmet Seviyesi Taahhüdü (SLA) — demo.example.com\n1) Kapsam: Whitelabel ortaklık lisansı ve otomatize teslimat altyapısı.\n2) Kurulum süresi: Ödeme teyidi alınan 5.000 EUR anda 24 saat içinde altyapı provisioning başlar.\n3) Performans kriterleri: Weekly infrastructure sweep; herhangi bir SLA ihlali 48 saat içinde raporlanır.\n4) Cezai şartlar: SLA şartları çerçevesinde Whitelabel altyapısı teslim edildiğinde Payoneer escrow onaylanır.\n\nSLA metni: Sistemin ne kadar sürede kurulacağını, performans kriterlerini ve hedeflenen çıktıların gerçekleşmemesi\ndurumu geçerli olacak cezai şartları net bir şekilde belirler.\n",
+      "proforma_invoice": "Proforma Fatura — demo.example.com\nTutar: 5.000 EUR (tek seferlik Whitelabel ortaklık lisans bedeli)\nÖdeme kanalı: Payoneer B2B Ödeme Güvenliği (escrow havuzu)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi.\n\nFiyatlandırma süreçlerinde hiçbir sözlü bilgilendirme yapılmaz; doğrudan 5.000 EUR\nresmi proforma fatura düzenlenir.\n",
+      "payoneer_escrow": "Payoneer B2B Ödeme Güvencesi — demo.example.com\nÖdeme kanalı: uluslararası geçerliliğe sahip B2B escrow altyapısı (Payoneer)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi, ücretsiz deneme taleplerini\nanlamsız kılarken %100 finansal emniyet sağlar.\n\nFiyatlandırma: Sözleşme herhangi bir sözlü bilgilendirme içermez; doğrudan 5.000 EUR tutarında fatura\ndüzenlenir ve Payoneer escrow havuzuna bağlanır.\n"
+    },
+    "audit_id": "AUDIT-2eccf0d162c7",
+    "status": "delivered"
+  },
+  {
+    "tenant_id": "tenant_x",
+    "domain": "example.com",
+    "delivery_id": "VLA-tenant_x-example.com-1796914061",
+    "rollback_id": "ROLLBACK-53eb36ca5796",
+    "delivered_at": "2026-12-10T14:47:41Z",
+    "demo_mode": false,
+    "demo_url": "/demo?t=tenant_x-example.com-1796914061",
+    "diagnostics": {
+      "dom_ms": 2500,
+      "slow_count": 1,
+      "bad_count": 2
+    },
+    "shock": {
+      "ok": true,
+      "band_pct": "10-12",
+      "loss": {
+        "loss_band_pct": "10-12",
+        "severity": 6,
+        "basis": {
+          "dom_ms": 2500,
+          "slow_count": 1,
+          "bad_count": 2
+        }
+      },
+      "revenue_eur": 22000.0,
+      "currency": "EUR",
+      "daily_loss": 2420.0,
+      "window_days": 15,
+      "window_loss": 36300.0,
+      "headline": "Her gun ortalama 2,420 EUR kaybediyorsunuz.",
+      "punch": "Bu altyapi bu kaybi saniyeler icinde kapatir.",
+      "headline_en": "You are losing an average of 2,420 EUR per day.",
+      "punch_en": "This infrastructure closes that leak within seconds.",
+      "issue": "odeme adimi guven kirilmasi + altyapi yavashligi",
+      "report_id": "VLA-tenant_x-example.com-1796914061",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "2500 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Yavas istek sayisi (olculdu)",
+          "value": "1",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Hatali istek sayisi (olculdu)",
+          "value": "2",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "2,420 EUR",
+          "source": "aylik ciro x %10-12 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "36,300 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ],
+      "disclaimer": "Rakamlar yalnizca olculmus tarayici verisinden turetilmistir; tahmin bandi acikca belirtilmistir.",
+      "generated_at": "2026-12-10T14:47:41Z"
+    },
+    "margin_shield": {
+      "ok": true,
+      "band_pct": "10-12",
+      "daily_loss_eur": 2420.0,
+      "window_loss_eur": 36300.0,
+      "revenue_eur": 22000.0,
+      "headline": "Her gun ortalama 2,420 EUR kaybediyorsunuz.",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "2500 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Yavas istek sayisi (olculdu)",
+          "value": "1",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Hatali istek sayisi (olculdu)",
+          "value": "2",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "2,420 EUR",
+          "source": "aylik ciro x %10-12 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "36,300 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ]
+    },
+    "summary": "Her gun ortalama 2,420 EUR kaybediyorsunuz. Bu altyapi bu kaybi saniyeler icinde kapatir.",
+    "trust_pack": {
+      "nda": "Gizlilik Sözleşmesi (Pre-signed) — example.com\nBu belge, form gönderiminde otomatik olarak hazırlanmış ve onaylanmış bir Gizlilik Sözleşmesi temsil eder.\nMüşteri tarafında herhangi bir further action gerektirmediği sürece, SLA ve hizmet başlama koşulları bu belge ile\nözde consider edilmiş sayılır.\n\nPre-signed Gizlilik Sözleşmesi (NDA) — {who} için otomatik hazırlanmıştır.\nİlgili tarafların gizlilik yükümlülükleri bu sözleşme ile erfüllt edilmiş sayılır.\n",
+      "sla": "Hizmet Seviyesi Taahhüdü (SLA) — example.com\n1) Kapsam: Whitelabel ortaklık lisansı ve otomatize teslimat altyapısı.\n2) Kurulum süresi: Ödeme teyidi alınan 5.000 EUR anda 24 saat içinde altyapı provisioning başlar.\n3) Performans kriterleri: Weekly infrastructure sweep; herhangi bir SLA ihlali 48 saat içinde raporlanır.\n4) Cezai şartlar: SLA şartları çerçevesinde Whitelabel altyapısı teslim edildiğinde Payoneer escrow onaylanır.\n\nSLA metni: Sistemin ne kadar sürede kurulacağını, performans kriterlerini ve hedeflenen çıktıların gerçekleşmemesi\ndurumu geçerli olacak cezai şartları net bir şekilde belirler.\n",
+      "proforma_invoice": "Proforma Fatura — example.com\nTutar: 5.000 EUR (tek seferlik Whitelabel ortaklık lisans bedeli)\nÖdeme kanalı: Payoneer B2B Ödeme Güvenliği (escrow havuzu)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi.\n\nFiyatlandırma süreçlerinde hiçbir sözlü bilgilendirme yapılmaz; doğrudan 5.000 EUR\nresmi proforma fatura düzenlenir.\n",
+      "payoneer_escrow": "Payoneer B2B Ödeme Güvencesi — example.com\nÖdeme kanalı: uluslararası geçerliliğe sahip B2B escrow altyapısı (Payoneer)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi, ücretsiz deneme taleplerini\nanlamsız kılarken %100 finansal emniyet sağlar.\n\nFiyatlandırma: Sözleşme herhangi bir sözlü bilgilendirme içermez; doğrudan 5.000 EUR tutarında fatura\ndüzenlenir ve Payoneer escrow havuzuna bağlanır.\n"
+    },
+    "audit_id": "AUDIT-6321f8c56557",
+    "status": "rolled_back",
+    "rolled_back_at": "2026-12-10T14:47:41Z"
+  },
+  {
+    "tenant_id": "tenant_y",
+    "domain": "demo.example.com",
+    "delivery_id": "VLA-tenant_y-demo.example.com-1796914061",
+    "rollback_id": "ROLLBACK-902a4af3ade6",
+    "delivered_at": "2026-12-10T14:47:41Z",
+    "demo_mode": true,
+    "demo_url": "/demo?t=tenant_y-demo.example.com-1796914061",
+    "diagnostics": {
+      "dom_ms": 3000
+    },
+    "shock": {
+      "ok": true,
+      "band_pct": "5-8",
+      "loss": {
+        "loss_band_pct": "5-8",
+        "severity": 1,
+        "basis": {
+          "dom_ms": 3000,
+          "slow_count": 0,
+          "bad_count": 0
+        }
+      },
+      "revenue_eur": 22000.0,
+      "currency": "EUR",
+      "daily_loss": 1430.0,
+      "window_days": 15,
+      "window_loss": 21450.0,
+      "headline": "Her gun ortalama 1,430 EUR kaybediyorsunuz.",
+      "punch": "Bu altyapi bu kaybi saniyeler icinde kapatir.",
+      "headline_en": "You are losing an average of 1,430 EUR per day.",
+      "punch_en": "This infrastructure closes that leak within seconds.",
+      "issue": "odeme adimi guven kirilmasi + altyapi yavashligi",
+      "report_id": "VLA-tenant_y-demo.example.com-1796914061",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "3000 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "1,430 EUR",
+          "source": "aylik ciro x %5-8 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "21,450 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ],
+      "disclaimer": "Rakamlar yalnizca olculmus tarayici verisinden turetilmistir; tahmin bandi acikca belirtilmistir.",
+      "generated_at": "2026-12-10T14:47:41Z"
+    },
+    "margin_shield": {
+      "ok": true,
+      "band_pct": "5-8",
+      "daily_loss_eur": 1430.0,
+      "window_loss_eur": 21450.0,
+      "revenue_eur": 22000.0,
+      "headline": "Her gun ortalama 1,430 EUR kaybediyorsunuz.",
+      "proof": [
+        {
+          "label": "DOM gecikmesi (olculdu)",
+          "value": "3000 ms",
+          "source": "tarayici olcumu"
+        },
+        {
+          "label": "Gunluk kayip (hesaplandi)",
+          "value": "1,430 EUR",
+          "source": "aylik ciro x %5-8 kayip bandi"
+        },
+        {
+          "label": "15 gunluk birikmis kayip (hesaplandi)",
+          "value": "21,450 EUR",
+          "source": "gunluk kayip x 15 gun"
+        }
+      ]
+    },
+    "summary": "Her gun ortalama 1,430 EUR kaybediyorsunuz. Bu altyapi bu kaybi saniyeler icinde kapatir.",
+    "trust_pack": {
+      "nda": "Gizlilik Sözleşmesi (Pre-signed) — demo.example.com\nBu belge, form gönderiminde otomatik olarak hazırlanmış ve onaylanmış bir Gizlilik Sözleşmesi temsil eder.\nMüşteri tarafında herhangi bir further action gerektirmediği sürece, SLA ve hizmet başlama koşulları bu belge ile\nözde consider edilmiş sayılır.\n\nPre-signed Gizlilik Sözleşmesi (NDA) — {who} için otomatik hazırlanmıştır.\nİlgili tarafların gizlilik yükümlülükleri bu sözleşme ile erfüllt edilmiş sayılır.\n",
+      "sla": "Hizmet Seviyesi Taahhüdü (SLA) — demo.example.com\n1) Kapsam: Whitelabel ortaklık lisansı ve otomatize teslimat altyapısı.\n2) Kurulum süresi: Ödeme teyidi alınan 5.000 EUR anda 24 saat içinde altyapı provisioning başlar.\n3) Performans kriterleri: Weekly infrastructure sweep; herhangi bir SLA ihlali 48 saat içinde raporlanır.\n4) Cezai şartlar: SLA şartları çerçevesinde Whitelabel altyapısı teslim edildiğinde Payoneer escrow onaylanır.\n\nSLA metni: Sistemin ne kadar sürede kurulacağını, performans kriterlerini ve hedeflenen çıktıların gerçekleşmemesi\ndurumu geçerli olacak cezai şartları net bir şekilde belirler.\n",
+      "proforma_invoice": "Proforma Fatura — demo.example.com\nTutar: 5.000 EUR (tek seferlik Whitelabel ortaklık lisans bedeli)\nÖdeme kanalı: Payoneer B2B Ödeme Güvenliği (escrow havuzu)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi.\n\nFiyatlandırma süreçlerinde hiçbir sözlü bilgilendirme yapılmaz; doğrudan 5.000 EUR\nresmi proforma fatura düzenlenir.\n",
+      "payoneer_escrow": "Payoneer B2B Ödeme Güvencesi — demo.example.com\nÖdeme kanalı: uluslararası geçerliliğe sahip B2B escrow altyapısı (Payoneer)\nGaranti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\nçerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi, ücretsiz deneme taleplerini\nanlamsız kılarken %100 finansal emniyet sağlar.\n\nFiyatlandırma: Sözleşme herhangi bir sözlü bilgilendirme içermez; doğrudan 5.000 EUR tutarında fatura\ndüzenlenir ve Payoneer escrow havuzuna bağlanır.\n"
+    },
+    "audit_id": "AUDIT-5698b6c21b5e",
+    "status": "delivered"
+  }
+]

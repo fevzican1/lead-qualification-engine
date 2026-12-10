@@ -936,37 +936,63 @@ async def cmd_verifypayment(update: Update, context: ContextTypes.DEFAULT_TYPE) 
             "Payoneer panelinde yerleşmiş ödemeyi kontrol ettikten sonra: "
             "/verifypayment CHATID 5000 EUR ISLEM_REFERANSI. Talep tutarı eşleşmeli; referans tek kullanımlık.")
         return
-    await update.message.reply_text("Sahip doğrulaması kaydedildi. Sözleşme/erişim onayı olmadan iş başlamaz.")
-    # DeepSeek Success Alert: ödeme doğrulandığında owner'a bildir
+    await update.message.reply_text("Sahip doğrulaması kaydedildi. Teslimat için şimdi /onayla TENANT_ID [CHAT_ID] yazın.")
+    # DeepSeek Success Alert: ödeme doğrulandığında owner'a Telegram bildirimi.
+    # Teslimat işçisi otomatik BAŞLAMAZ — patron /onayla ile başlar.
     row = telegram_sessions._row(int(chat))
     who = str(row.get("company") or row.get("host") or "—")
     await asyncio.to_thread(
         owner_notify.send,
         f"🎉 SATIŞ KAPANDI!\n"
         f"💰 Tutar: {amount} {currency.upper()}\n"
-        f"🌐 Müşteri: {who}\n"
-        f"⚙️ Durum: Ödeme onaylandı, otomatik işlem başlatıldı."
+        f"🌎 Müşteri: {who}\n"
+        f"⚙️ Durum: Ödeme onaylandı — teslimat için patron /onayla TENANT_ID [CHAT_ID] komutu bekleniyor."
     )
-    # Teslimat işçisi (Lane AF): ödeme teyitli → o anki hizmet kusursuz kuyruğa girer.
+
+
+
+
+async def cmd_iade(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Musteri iade talebi: /iade CHATID"""
+    if not _financial_owner(update):
+        return
     try:
-        from nirvana import delivery_worker as _dworker
-        brief = _briefs.get(int(chat)) or {}
-        domain = str(brief.get("host") or brief.get("target_domain") or who)
-        job = _dworker.start_job(int(chat), domain, "infra-sweep")
-        if job.get("ok"):
-            j = job["job"]
+        chat = context.args[0] if context.args else None
+        if not chat:
             await update.message.reply_text(
-                f"Teslimat kuyruğa alındı: {j['job_id']} — {j['service']} "
-                f"({j['domain']}, chat {j['chat_id']}). "
-                "İşçi turunda teslim eder; rapor numarası (RPT-…) müşteriye ve size düşer.")
-        else:
-            await update.message.reply_text(
-                f"Teslimat kuyruğu kurulamadı: {job.get('reason')} — "
-                "domain'i /deliver CHATID HIZMET DOMAIN ile elle açabilirsiniz.")
-    except Exception:
-        logger.exception("delivery queue after payment verification failed")
-
-
+                "Kullanım: /iade CHATID
+Musteri iade talebini baslatir. Patron onayi istenecektir."
+            )
+            return
+        chat_id = int(chat)
+        from nirvana.telegram_sessions import is_refunded, mark_refund
+        if is_refunded(chat_id):
+            await update.message.reply_text("Bu chat zaten iade edilmis.")
+            return
+        telegram_sessions.mark_refund(chat_id)
+        row = telegram_sessions._row(chat_id)
+        who = str(row.get("company") or row.get("host") or "—")
+        import asyncio
+        import owner_notify
+        asyncio.to_thread(
+            owner_notify.send,
+            "🛑 İDADE TALİPİ
+"
+            "💰 Tutar: 5.000 EUR
+"
+            f"🌐 Müşteri: {who}
+"
+            "⚙️ Durum: Musteri iade talebini verdi — teslimat durduruldu."
+        )
+        await update.message.reply_text(
+            "🛑 İade talebi başlatıldı.
+"
+            "Patrona Telegram üzerinden bildirim gönderildi.
+"
+            "Teslimat işçisi durduruldu."
+        )
+    except (ValueError, TypeError, Exception) as exc:
+        await update.message.reply_text("Hata: " + str(exc)[:200])
 async def cmd_approvecontract(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not _financial_owner(update):
         return

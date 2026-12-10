@@ -112,6 +112,21 @@ def mark_hot(chat_id: int) -> None:
 
 
 def mark_declined(chat_id: int) -> None:
+def mark_refund(chat_id: int) -> None:
+    """Müşteri iade talebi: ödeme onayı/iade kaydı.
+
+    payment_verified bayrağını siler, teslimat işini durdurur.
+    """
+    _put(chat_id, payment_verified=False, provider_payment_reference="",
+          payment_verified_at="", payment_verification_method="",
+          payment_amount=0, payment_currency="", followup_sent=True)
+    set_takeover(chat_id, True)  # teslimat kapatılsın
+
+def is_refunded(chat_id: int) -> bool:
+    """Müşteri iade edilmiş mi?"""
+    return bool(_row(chat_id).get("payment_verified") is False and
+              _row(chat_id).get("provider_payment_reference") == "")
+
     _put(chat_id, declined=True, followup_sent=True, last_at=_now().isoformat())
 
 

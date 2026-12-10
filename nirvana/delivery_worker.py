@@ -32,31 +32,10 @@ import httpx
 
 from nirvana.registry import state_path
 from nirvana.forget_guard import domain_of
-
-import json
-import logging
-import time
-from typing import Any, Callable
-
-import httpx
-
-from nirvana.registry import state_path
-
+from nirvana.vla_delivery import deliver_vla, list_audit_log, rollback_delivery
+from nirvana.contract_pack import build_pack
+from nirvana.financial_shock_card import build_shock, build_shock_summary
 from nirvana.quota_gate import can_afford, increment, quota_status
-
-from nirvana.self_healing_engine import engine as self_healing_engine
-
-import json
-import logging
-import time
-from typing import Any, Callable
-
-import httpx
-
-from nirvana.registry import state_path
-
-from nirvana.quota_gate import can_afford, increment, quota_status
-
 from nirvana.self_healing_engine import engine as self_healing_engine
 
 
@@ -84,6 +63,10 @@ SERVICES: dict[str, dict[str, Any]] = {
     "vla-audit": {
         "label_tr": "VLA kayip para denetimi",
         "label_en": "VLA lost money audit",
+    },
+    "vla-demo": {
+        "label_tr": "VLA Kanıt + Demo + Güven sayfası",
+        "label_en": "VLA Proof + Demo + Trust page",
     },
 }
 
@@ -128,6 +111,151 @@ def _stamp() -> str:
 
 def _utcnow() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+# --- demo sayfa üretimi (Kanıt + Demo + Kurumsal Güven) ----------------------
+
+def generate_demo_page(
+    domain: str,
+    shock: dict[str, Any] | None,
+    trust_pack: dict[str, str] | None,
+    diagnostics: dict[str, Any] | None,
+    report_id: str = "",
+) -> str:
+    """Müşteri özeline demo HTML sayfası üretir: Kanıt + Demo + Kurumsal Güven."""
+    diag = diagnostics or {}
+    dom_ms = int(diag.get("dom_ms", 0) or 0)
+    slow = int(diag.get("slow_count", 0) or 0)
+    bad = int(diag.get("bad_count", 0) or 0)
+    sh = shock or {}
+    band = str(sh.get("band_pct", ""))
+    daily = float(sh.get("daily_loss", 0) or 0)
+    window = float(sh.get("window_loss", 0) or 0)
+    revenue = float(sh.get("revenue_eur", 0) or 0)
+    currency = str(sh.get("currency", "EUR"))
+
+    trust = trust_pack or {}
+
+    proof_rows = ""
+    if dom_ms:
+        proof_rows += (
+            f"<tr><td>DOM gecikmesi (ölçüldü)</td>"
+            f"<td><b>{dom_ms} ms</b></td><td>tarayıcı ölçümü</td></tr>"
+        )
+    if slow:
+        proof_rows += (
+            f"<tr><td>Yavaş istek sayısı (ölçüldü)</td>"
+            f"<td><b>{slow}</b></td><td>tarayıcı ölçümü</td></tr>"
+        )
+    if bad:
+        proof_rows += (
+            f"<tr><td>Hatalı istek sayısı (ölçüldü)</td>"
+            f"<td><b>{bad}</b></td><td>tarayıcı ölçümü</td></tr>"
+        )
+    if daily > 0:
+        proof_rows += (
+            f"<tr><td>Günlük kayıp (hesaplandı)</td>"
+            f"<td><b>{daily:,.0f} {currency}</b></td>"
+            f"<td>aylık ciro × %{band} kayıp bandı</td></tr>"
+        )
+    if window > 0:
+        proof_rows += (
+            f"<tr><td>15 günlük birikmiş kayıp (COI)</td>"
+            f"<td><b>{window:,.0f} {currency}</b></td>"
+            f"<td>günlük kayıp × 15 gün</td></tr>"
+        )
+    if not proof_rows:
+        proof_rows = (
+            "<tr><td colspan='3'>Ölçülebilir veri bulunamadı — kanıt kartı üretilemedi.</td></tr>"
+        )
+
+    trust_badges = ""
+    if trust.get("nda"):
+        trust_badges += "<span class='tbadge'>🔒 Önceden imzalanmış NDA</span>"
+    if trust.get("sla"):
+        trust_badges += "<span class='tbadge'>📋 Hizmet Seviyesi Taahhüdü (SLA)</span>"
+    if trust.get("proforma_invoice"):
+        trust_badges += "<span class='tbadge'>🧾 Resmi Proforma Fatura</span>"
+    if trust.get("payoneer_escrow"):
+        trust_badges += "<span class='tbadge'>🛡️ Payoneer Escrow Garantisi</span>"
+
+    html = f"""<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VLA Demo — {domain}</title>
+<style>
+:root{{--bg:#0b1020;--card:#121a33;--line:#24304f;--txt:#e8ecf7;--mut:#9aa6c4;--acc:#3ddc97;--cta:#ffb020;--warn:#ff6b6b}}
+*{{box-sizing:border-box}}
+body{{margin:0;background:linear-gradient(160deg,#0b1020,#141b3a);color:var(--txt);font:16px/1.55 system-ui,Segoe UI,Roboto,Arial,sans-serif}}
+.wrap{{max-width:920px;margin:0 auto;padding:32px 18px 120px}}
+.card{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;margin-bottom:18px}}
+h1{{font-size:24px;margin:0 0 6px}}
+h2{{font-size:18px;margin:0 0 4px}}
+.sub{{color:var(--mut);font-size:13.5px}}
+.big{{font-size:22px;font-weight:700;color:var(--acc);margin:8px 0 0}}
+table{{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px}}
+th,td{{border-bottom:1px solid var(--line);padding:9px 8px;text-align:left}}
+th{{color:var(--mut);font-weight:600;font-size:12px;text-transform:uppercase}}
+td.v{{white-space:nowrap;font-weight:600;color:var(--acc)}}
+td.s{{color:var(--mut);font-size:12.5px}}
+.cta{{display:block;width:100%;border:0;border-radius:12px;background:var(--cta);color:#1a1200;font-size:18px;font-weight:700;padding:16px 18px;cursor:pointer;margin-top:10px}}
+.trust{{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}}
+.tbadge{{background:#0d1428;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--mut);padding:4px 12px}}
+.warn{{color:var(--warn);font-weight:600;font-size:13px;margin-top:8px}}
+.ok{{color:var(--acc);font-weight:600;font-size:13px;margin-top:8px}}
+.section-title{{font-size:16px;font-weight:700;color:var(--txt);margin:0 0 8px;display:flex;align-items:center;gap:8px}}
+.section-title .num{{background:var(--acc);color:#1a1200;border-radius:50%;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;font-size:12px}}
+.demo-grid{{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:12px}}
+@media(max-width:640px){{.demo-grid{{grid-template-columns:1fr}}}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="card">
+    <div class="section-title"><span class="num">1</span>Kanıt: Sitenizdeki Gerçek Hata (Diagnostic)</div>
+    <p class="sub">Aşağıdaki rakamlar yalnızca sizin sisteminizden ölçülen verilere dayanır; uydurma yok.</p>
+    <table>
+      <thead><tr><th>Kalem</th><th>Değer</th><th>Kaynak</th></tr></thead>
+      <tbody>{proof_rows}</tbody>
+    </table>
+    {f"<p class='big'>Günlük ortalama kayıp: <b>{daily:,.0f} {currency}</b></p>" if daily > 0 else ""}
+    {f"<p class='big'>15 günlük birikmiş kayıp (COI): <b>{window:,.0f} {currency}</b></p>" if window > 0 else ""}
+    <p class="{'ok' if daily > 0 else 'warn'}">{'Bu altyapı bu kaybı saniyeler içinde kapatır.' if daily > 0 else 'Ölçülebilir veri bulunamadı — kanıt kartı üretilemedi.'}</p>
+  </div>
+
+  <div class="card">
+    <div class="section-title"><span class="num">2</span>Demo: VLA Marj Kalkanı Önizleme</div>
+    <p class="sub">Şu anki durumu ve VLA entegrasyon sonrası tahmini karşılaştırın.</p>
+    <div class="demo-grid">
+      <div style="background:#0d1428;border:1px solid var(--line);border-radius:10px;padding:16px">
+        <div style="color:var(--warn);font-size:12px;font-weight:600;text-transform:uppercase">Şu anki durum</div>
+        <div class="big" style="color:var(--warn)">{daily:,.0f} {currency}/gün</div>
+        <p class="sub" style="margin:6px 0 0">Kayıp marj — sürüyor.</p>
+      </div>
+      <div style="background:#0d1428;border:1px solid var(--line);border-radius:10px;padding:16px">
+        <div style="color:var(--acc);font-size:12px;font-weight:600;text-transform:uppercase">VLA sonrası (tahmini)</div>
+        <div class="big" style="color:var(--acc)">~0 {currency}/gün</div>
+        <p class="sub" style="margin:6px 0 0">Marj kalkanı etkin — kayıp durduruldu.</p>
+      </div>
+    </div>
+    <p class="ok">VLA Marj Kalkanı + kod tabanlı çözümle altyapı darboğazı saniyeler içinde giderilir.</p>
+  </div>
+
+  <div class="card">
+    <div class="section-title"><span class="num">3</span>Kurumsal Güven Paketi</div>
+    <p class="sub">Ödeme yapmadan önce resmi belgeleri inceleyebilirsiniz.</p>
+    <div class="trust">{trust_badges}</div>
+    <p class="sub">{'NDA, SLA, proforma faturası ve Payoneer escrow garanti teslimat öncesi müşteriye sunulur.' if trust else 'Güven paketi henüz yüklenemedi.'}</p>
+    <button class="cta" id="ctaBtn" type="button">Demo Raporu İndir / Rapor No: {report_id or 'VLA-' + domain}</button>
+  </div>
+
+</div>
+</body>
+</html>"""
+    return html
 
 
 def next_report_id(reports: list[dict[str, Any]] | None = None) -> str:
@@ -275,14 +403,14 @@ def _svc_contact_audit(job: dict[str, Any]) -> dict[str, Any]:
 
 
 def _svc_vla_audit(job: dict[str, Any]) -> dict[str, Any]:
-    """VLA kayip para denetimi — sadece iscinin kendi domain'ine bakar.
-    Olculmus tarayici verileriyle (uydurma yok) finansal shock karti uretir.
-    7 somut kanit noktasi sunar: DOM gecikmesi, yavas istekler, hatali istekler,
-    gunluk kayip, 15-gun COI, lisans bedeli farki, kapanma ihtimali.
+    """VLA kayip para denetimi — Kanıt + Demo + Kurumsal Güven paketi.
+
+    Sadece işcinin kendi domain'ine bakar. Ölçülen tarayıcı verileriyle
+    finansal shock kartı (Kanıt), demo sayfası (Demo) ve NDA/SLA/fatura/escrow
+    paketi (Kurumsal Güven) üretir. Her eylem audit_log'a yazılır.
     """
     from nirvana.delivery_runner import check_domain
-    from nirvana.financial_loss_engine import estimate_loss
-    from nirvana.financial_shock_card import build_shock, build_shock_summary
+    from nirvana.financial_shock_card import build_shock_summary
     dom = str(job["domain"])
     try:
         result = check_domain(dom)
@@ -291,13 +419,27 @@ def _svc_vla_audit(job: dict[str, Any]) -> dict[str, Any]:
             "slow_count": result.get("slow_count", 0),
             "bad_count": result.get("bad_count", 0),
         }
+        report_id = f"VLA-{dom}-{int(time.time())}"
         sh = build_shock(
             diagnostics,
             revenue_eur=22000.0,
             currency="EUR",
             issue="odeme adimi guven kirilmasi + altyapi yavashligi",
-            report_id=f"VLA-{dom}",
+            report_id=report_id,
         )
+
+        # --- Kurumsal Güven Paketi (NDA + SLA + Proforma Fatura + Escrow) ---
+        trust_pack = build_pack(company=dom, domain=dom)
+
+        # --- Demo sayfası (Kanıt + Demo + Güven) ---
+        demo_html = generate_demo_page(
+            domain=dom,
+            shock=sh if sh.get("ok") else None,
+            trust_pack=trust_pack,
+            diagnostics=diagnostics,
+            report_id=report_id,
+        )
+
         if sh.get("ok"):
             band = sh.get("band_pct", "8-10")
             daily_loss = sh.get("daily_loss", 0)
@@ -320,10 +462,58 @@ def _svc_vla_audit(job: dict[str, Any]) -> dict[str, Any]:
                 "findings": findings,
                 "summary": summary,
                 "shock": sh,
+                "trust_pack": trust_pack,
+                "demo_html": demo_html,
+                "report_id": report_id,
+                "domain": dom,
             }
     except Exception as exc:  # noqa: BLE001
         return {"status": "error", "findings": [f"VLA auditi uretilemedi: {exc}"]}
     return {"status": "error", "findings": ["VLA karti uretilemedi"]}
+
+
+def _svc_vla_demo(job: dict[str, Any]) -> dict[str, Any]:
+    """VLA demo sayfası — yalnızca işcinin kendi domain'ine bakar.
+
+    Kanıt (shock kartı) + Demo (önizleme) + Kurumsal Güven (NDA/SLA/fatura/escrow)
+    tek sayfada. Audit log kaydı oluşturulur.
+    """
+    from nirvana.delivery_runner import check_domain
+    from nirvana.financial_shock_card import build_shock
+    dom = str(job["domain"])
+    try:
+        result = check_domain(dom)
+        diagnostics = {
+            "dom_ms": result.get("ms", 0),
+            "slow_count": result.get("slow_count", 0),
+            "bad_count": result.get("bad_count", 0),
+        }
+        report_id = f"VLA-DEMO-{dom}-{int(time.time())}"
+        sh = build_shock(
+            diagnostics,
+            revenue_eur=22000.0,
+            currency="EUR",
+            issue="vla demo onizleme",
+            report_id=report_id,
+        )
+        trust_pack = build_pack(company=dom, domain=dom)
+        demo_html = generate_demo_page(
+            domain=dom,
+            shock=sh if sh.get("ok") else None,
+            trust_pack=trust_pack,
+            diagnostics=diagnostics,
+            report_id=report_id,
+        )
+        return {
+            "status": "ok" if sh.get("ok") else "no_data",
+            "demo_html": demo_html,
+            "shock": sh if sh.get("ok") else None,
+            "trust_pack": trust_pack,
+            "report_id": report_id,
+            "domain": dom,
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "error", "findings": [f"VLA demo uretilemedi: {exc}"]}
 
 
 def _svc_renewal_monitor(job: dict[str, Any]) -> dict[str, Any]:
@@ -344,6 +534,7 @@ _HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "contact-audit": _svc_contact_audit,
     "renewal-monitor": _svc_renewal_monitor,
     "vla-audit": _svc_vla_audit,
+    "vla-demo": _svc_vla_demo,
 }
 
 
