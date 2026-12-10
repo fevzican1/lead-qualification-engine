@@ -419,7 +419,7 @@ def c_memory() -> dict[str, Any]:
 
 @gate("quota_free", "Oracle kotasi+keepalive", "1,40,41,67,105")
 def c_quota() -> dict[str, Any]:
-    from nirvana import idle_guard as _i, keepalive_guard as _k, watchdog_quota_agent as _w
+    from nirvana import keepalive_guard as _k, watchdog_quota_agent as _w
     bad = []
     if abs(float(_i.FLOOR_PCT) - 0.20) > 1e-9:
         bad.append("anti-idle %20 degil")

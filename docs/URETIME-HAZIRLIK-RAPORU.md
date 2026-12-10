@@ -47,7 +47,7 @@
 
 ## 8. Günde 400 Formun Akıllı Dağılımı ve Anti-Stuck Mekanizması
 - Günlük kota: `nirvana/slot_gate.py`, `nirvana/state/daily_form_count.json`, `nirvana/watchdog_quota_agent.py`.
-- Takılma önleme: `auto_runner.py` (alt süreç boyunca watchdog kalp atışı), `feed_ingest.py` (`FEED_SCAN_BUDGET_S`), `nirvana/queue_fuel_guard.py`, `nirvana/supply_guard.py`, `nirvana/idle_guard.py` (ayrıntı: `docs/B2B-RETAINER-RAPOR-v2.md` §4).
+- Takılma önleme: `auto_runner.py` (alt süreç boyunca watchdog kalp atışı), `feed_ingest.py` (`FEED_SCAN_BUDGET_S`), `nirvana/queue_fuel_guard.py`, `nirvana/supply_guard.py`.
 
 ## 9. Saniyeler İçinde Devreye Giren Self-Healing ve Retry Döngüsü (GitHub Actions)
 - `pipeline-watchdog.yml` ve `discovery-watchdog.yml` başarısız/takılı koşuları tespit edip yeniden tetikler; `refill-on-low.yml` kuyruk boşalınca besler; `keepalive.yml` zamanlanmış iş akışlarının devre dışı kalmasını önler (`nirvana/keepalive_guard.py`).

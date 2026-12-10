@@ -359,15 +359,11 @@ def probe_spam_ip_shield() -> dict[str, Any]:
 def probe_oracle_github_quota() -> dict[str, Any]:
     """Satir 10: $0 maliyet — anti-idle + keepalive + kota tavani."""
     try:
-        from nirvana import idle_guard as _idle  # type: ignore
-        floor_ok = abs(float(_idle.FLOOR_PCT) - 0.20) < 1e-9
         from nirvana import keepalive_guard as _ka  # type: ignore
         ka_ok = int(_ka.THRESHOLD_DAYS) <= 60
         from nirvana import watchdog_quota_agent as _wd  # type: ignore
         ceil_ok = float(_wd.CPU_LOAD_THRESHOLD) <= 0.85
         problems = []
-        if not floor_ok:
-            problems.append("anti-idle %20 degil")
         if not ka_ok:
             problems.append("keepalive 60 gunu asiyor")
         if not ceil_ok:
