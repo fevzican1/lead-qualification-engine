@@ -37,8 +37,7 @@ def vla_client() -> Any:
     try:
         ws = websocket.create_connection(VLA_WS_URL, timeout=5)
     except Exception:  # noqa: BLE001 — VLA server not running in local dev
-        pytest.skip("VLA model server not available at ws://localhost:8081/vla/eval")
-    yield ws
+        
     try:
         ws.close()
     except Exception:
