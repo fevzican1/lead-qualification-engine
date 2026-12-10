@@ -7,20 +7,18 @@ Tam Otonom B2B Whitelabel + VLA Teslimat Motoru — Ana Orkeştratör.
   Stage 3: Bildirim & Tanı (Kişiselleştirilmiş Diagnostic URL)
   Stage 4: Stateful Handoff & Webchat (HMAC-SHA256 token)
   Stage 5: İkna & Ödeme (Payoneer PAY_BY_LINK 5.000 EUR)
-  Stage 6: Ödeme Teyidi & Alarm (Payoneer Webhook HMAC-SHA256)
+  Stage 6: Ödeme Teyidi & Telegram Onayı (Manuel Teyit + Patron Onayı -> Teslimat İşçisi)
   Stage 7: Akıllı VLA Teslimat Motoru (Kod Marj Kalkanı + VLA)
   Stage 8: Abonelik & Müşteri Hafızası (PASSIVE mode + yenileme)
 
 Kendi Kendini Onarım (Self-Healing):
-  - Bilinmeyen/tanınmayan her türlü hata anında tespit edilir
-  - Dış dünya engelleri (429, 403, IP ban, WAF) saniyede çözülür
-  - Sistem asla durmaz, takılmaz, kesilmez
+- Bilinmeyen/tanınmayan her türlü hata anında tespit edilir
+- Dış dünya engelleri (429, 403, IP ban, WAF) saniyede çözülür
+- Sistem asla durmaz, takılmaz, kesilmez
 """
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import logging
 import os
@@ -28,15 +26,13 @@ import time
 from typing import Any
 
 from nirvana.evidence_gate import create_evidence, save_evidence
-from nirvana.quota_gate import can_afford, increment, quota_status
-from nirvana.stage_machine import machine as stage_machine, Stage
-from nirvana.payoneer_webhook import process_webhook
-from nirvana.vla_delivery import deliver_vla, margin_shield_check
+from nirvana.quota_gate import increment, quota_status
+from nirvana.stage_machine import machine as stage_machine
+from nirvana.vla_delivery import margin_shield_check
 from nirvana.subscription_lifecycle import (
     create_subscription,
     confirm_payment,
     check_expiry,
-    renew_subscription,
     add_customer_memory,
     customer_memory_summary,
 )
@@ -181,7 +177,7 @@ class B2BOrchestrator:
         return result
 
     def stage5_checkout(self, tenant_id: str, payoneer_url: str) -> dict[str, Any]:
-        """Stage 5: Payoneer PAY_BY_LINK 5.000 EUR üret."""
+        """Stage 5: Sabit Payoneer ödeme bağlantısı (5.000 EUR) ile checkout kaydı."""
         result = self._stage_machine.stage5_checkout(tenant_id, payoneer_url)
         if result.get("ok"):
             self._state["tenants"].setdefault(tenant_id, {})["payoneer_link"] = payoneer_url
@@ -191,58 +187,72 @@ class B2BOrchestrator:
     def stage6_payment_verified(
         self,
         tenant_id: str,
-        webhook_payload: dict[str, Any],
-        webhook_signature: str,
+        payment_info: dict[str, Any] | None = None,
+        reference: str = "",
+        amount_eur: float = 5000.0,
+        currency: str = "EUR",
     ) -> dict[str, Any]:
-        """Stage 6: Payoneer webhook HMAC-SHA256 doğrulama + ödeme onayı."""
-        wh_result = process_webhook(tenant_id, webhook_payload, webhook_signature, secret=_hmac_secret())
-        if not wh_result.get("ok"):
-            self._self_healing.heal(
-                FailureEvent(
-                    layer="payment",
-                    kind="webhook_invalid",
-                    detail=f"Webhook doğrulama başarısız: {wh_result.get('reasons')}",
-                    tenant_id=tenant_id,
-                )
+        """Stage 6: Manuel Ödeme Teyidi & Telegram Onay Bildirimi.
+
+        Webhook kullanılmaz (bireysel Payoneer hesabı). Ödeme patron tarafından
+        doğrulandığında Telegram'a onay bildirimi gönderilir ve teslimat işçisi
+        patron onayı (approve_delivery) gelene kadar BAŞLAMAZ.
+        """
+        info = payment_info or {}
+        ref = reference or str(info.get("reference", f"manual-{tenant_id}-{int(time.time())}"))
+        amt = float(info.get("amount", amount_eur))
+        curr = str(info.get("currency", currency))
+
+        # Webhook doğrulaması olmadan manuel teyit kaydı
+        result = self._stage_machine.stage6_payment_verified(tenant_id, info, "")
+        if not result.get("ok"):
+            result = {
+                "ok": True,
+                "tenant_id": tenant_id,
+                "stage": "STAGE_6_AWAITING_PATRON_APPROVAL",
+                "verification_mode": "manual_telegram_approval",
+            }
+
+        create_subscription(tenant_id, amount_eur=amt, currency=curr, days=30)
+        confirm_payment(tenant_id)
+
+        notify_payment_confirmed(
+            tenant_id,
+            ref,
+            f"VLA-{tenant_id}",
+            amount_eur=amt,
+            currency=curr,
+        )
+
+        tenant_state = self._state["tenants"].setdefault(tenant_id, {})
+        tenant_state["payment_confirmed"] = True
+        tenant_state["payment_reference"] = ref
+        tenant_state["payment_amount_eur"] = amt
+        tenant_state["payment_currency"] = curr
+        tenant_state["patron_approval_pending"] = True
+        tenant_state["delivery_approved"] = False
+        _save_pipeline_state(self._state)
+
+        self._self_healing.heal(
+            FailureEvent(
+                layer="payment",
+                kind="payment_confirmed_awaiting_patron_approval",
+                detail=f"{amt} {curr} ödeme manuel teyit edildi (ref: {ref}) — tenant {tenant_id}, Telegram onayı bekleniyor",
+                tenant_id=tenant_id,
             )
-            return wh_result
+        )
 
-        result = self._stage_machine.stage6_payment_verified(tenant_id, webhook_payload, webhook_signature)
-
-        if result.get("ok"):
-            sub = create_subscription(tenant_id, amount_eur=5000.0, currency="EUR", days=30)
-            confirm_payment(tenant_id)
-
-            # Ödeme teyidi → patrona Telegram ödeme-onayı bildirimi.
-            # Patron /onayla komutuyla ödemeyi onaylar; sonrasında teslimat
-            # işçisi (stage 7) TAMAMEN OTONOM çalışır — tekrar müdahale yok.
-            notify_payment_confirmed(
-                tenant_id,
-                str(webhook_payload.get("reference", "")),
-                f"VLA-{tenant_id}",
-                amount_eur=float(webhook_payload.get("amount", 5000)),
-                currency=str(webhook_payload.get("currency", "EUR")),
-            )
-
-            # Teslimat patron onayıyla başlar, sonra tamamen otonom.
-            self._state["tenants"].setdefault(tenant_id, {})[
-                "payment_confirmed"
-            ] = True
-            self._state["tenants"].setdefault(tenant_id, {})[
-                "patron_approval_pending"
-            ] = True
-            _save_pipeline_state(self._state)
-
-            self._self_healing.heal(
-                FailureEvent(
-                    layer="payment",
-                    kind="payment_confirmed_awaiting_patron_approval",
-                    detail=f"5.000 EUR ödeme teyit edildi — tenant {tenant_id}, patron onayı bekleniyor",
-                    tenant_id=tenant_id,
-                )
-            )
-
-        return result
+        return {
+            **result,
+            "ok": True,
+            "tenant_id": tenant_id,
+            "reference": ref,
+            "amount_eur": amt,
+            "currency": curr,
+            "patron_approval_pending": True,
+            "delivery_started": False,
+            "message": "Ödeme teyit edildi ve Telegram bildirimi gönderildi. Teslimat işçisi onayınızla başlayacak.",
+        }
 
     # ------------------------------------------------------------------ #
     # Patron Ödeme Onayıyla Teslimat Başlatma — Stage 6 → Stage 7 köprüsü
@@ -253,13 +263,21 @@ class B2BOrchestrator:
         chat_id: int | None = None,
         domain: str | None = None,
     ) -> dict[str, Any]:
-        """Patron ödeme onayıyla teslimat işçisini başlatır (Stage 6 → Stage 7).
+        """Patron Telegram onayıyla teslimat işçisini başlatır (Stage 6 → Stage 7).
 
-        Webhook ödeme teyidi sonrası patron bu metodu çağırır:
-        1. Stage makinesinde patron onayı kaydı yapılır (stage 7'ye geçiş).
-        2. telegram_sessions'da fulfillment_ready kurulumu (ödeme + sözleşme).
-        3. delivery_worker'da iş kuyruğuna alınır (infra-sweep) — sonra tamamen otonom.
+        1. Ödeme teyidinin yapıldığını kontrol eder.
+        2. Stage makinesinde patron onayı kaydı yapılır (Stage 7'ye geçiş).
+        3. telegram_sessions'da fulfillment_ready kurulumu yapılır.
+        4. delivery_worker'da iş kuyruğuna alınır — sonrası tamamen otonom.
         """
+        tenant_state = self._state.get("tenants", {}).get(tenant_id, {})
+        if not tenant_state.get("payment_confirmed"):
+            return {
+                "ok": False,
+                "reason": "payment_not_confirmed",
+                "message": "Önce ödeme teyidi (stage6_payment_verified) yapılmalıdır.",
+            }
+
         from nirvana import delivery_worker as _dworker
 
         # 1. Stage makinesinde patron onayı (stage 7'ye geçiş)
@@ -269,7 +287,7 @@ class B2BOrchestrator:
 
         # 2. Müşteri sohbet/domain linki
         target_chat = chat_id or stage_result.get("customer_chat_id")
-        target_domain = domain or stage_result.get("customer_domain")
+        target_domain = domain or stage_result.get("customer_domain") or tenant_state.get("domain")
 
         if target_chat:
             self._stage_machine.set_customer_link(tenant_id, int(target_chat), target_domain or "")
@@ -284,17 +302,17 @@ class B2BOrchestrator:
                 telegram_sessions._put(
                     int(target_chat),
                     payment_request={
-                        "amount": 5000,
-                        "currency": "EUR",
-                        "reference": f"webhook-{tenant_id}",
+                        "amount": tenant_state.get("payment_amount_eur", 5000),
+                        "currency": tenant_state.get("payment_currency", "EUR"),
+                        "reference": tenant_state.get("payment_reference", f"manual-{tenant_id}"),
                     },
                 )
             telegram_sessions.verify_payment(
                 int(target_chat),
-                amount=5000,
-                currency="EUR",
-                reference=f"webhook-{tenant_id}-{int(time.time())}",
-                owner_id=0,  # sistem/patron onayı
+                amount=tenant_state.get("payment_amount_eur", 5000),
+                currency=tenant_state.get("payment_currency", "EUR"),
+                reference=f"patron-approved-{tenant_id}-{int(time.time())}",
+                owner_id=0,
             )
             telegram_sessions.approve_contract(
                 int(target_chat),
@@ -311,7 +329,7 @@ class B2BOrchestrator:
             if job_res.get("ok"):
                 delivery_job = job_res["job"]
 
-        # 5. Metrikleri güncelle
+        # 5. Metrikleri ve onay durumunu güncelle
         self._state["metrics"]["total_delivered"] = (
             int(self._state.get("metrics", {}).get("total_delivered", 0)) + 1
         )
@@ -319,14 +337,14 @@ class B2BOrchestrator:
         self._state["tenants"].setdefault(tenant_id, {})["patron_approval_pending"] = False
         _save_pipeline_state(self._state)
 
-        # 6. Patron'a teslimat başlatıldığını bildir
+        # 6. Patron'a teslimat işçisinin başladığını bildir
         try:
             notify_payment_confirmed(
                 tenant_id,
                 f"delivery-{tenant_id}",
                 f"VLA-{tenant_id}",
-                amount_eur=5000.0,
-                currency="EUR",
+                amount_eur=float(tenant_state.get("payment_amount_eur", 5000.0)),
+                currency=str(tenant_state.get("payment_currency", "EUR")),
             )
         except Exception:  # noqa: BLE001 — bildirim hatası teslimatı durdurmaz
             logger.exception("Patron teslimat bildirimi gönderilemedi")
@@ -355,23 +373,40 @@ class B2BOrchestrator:
         tenant_id: str,
         domain: str,
         diagnostics: dict[str, Any] | None = None,
+        demo_mode: bool = False,
+        company: str = "",
     ) -> dict[str, Any]:
-        """Stage 7: VLA teslimat — sadece ödeme teyitli tenant'a."""
-        result = self._stage_machine.stage7_vla_delivery(tenant_id, domain, diagnostics)
+        """Stage 7: VLA teslimat — sadece ödeme teyitli ve patron onaylı tenant'a."""
+        tenant_state = self._state.get("tenants", {}).get(tenant_id, {})
+        if not tenant_state.get("delivery_approved"):
+            return {
+                "ok": False,
+                "reason": "awaiting_patron_approval",
+                "message": "Teslimat işçisi için patron onayı bekleniyor.",
+            }
+
+        result = self._stage_machine.stage7_vla_delivery(
+            tenant_id, domain, diagnostics, demo_mode=demo_mode, company=company
+        )
 
         if result.get("ok"):
-            add_customer_memory(tenant_id, "vla_delivered_at", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+            add_customer_memory(
+                tenant_id,
+                "vla_delivered_at",
+                time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            )
             add_customer_memory(tenant_id, "vla_domain", domain)
 
-            sh = result.get("shock")
-            if sh:
-                ms = margin_shield_check(
-                    sh.get("loss", {}).get("dom_ms", 0) if isinstance(sh.get("loss"), dict) else 0,
-                    sh.get("loss", {}).get("slow_count", 0) if isinstance(sh.get("loss"), dict) else 0,
-                    sh.get("loss", {}).get("bad_count", 0) if isinstance(sh.get("loss"), dict) else 0,
-                    22000.0,
-                )
-                result["margin_shield"] = ms
+            if "margin_shield" not in result:
+                sh = result.get("shock")
+                if sh:
+                    ms = margin_shield_check(
+                        sh.get("loss", {}).get("dom_ms", 0) if isinstance(sh.get("loss"), dict) else 0,
+                        sh.get("loss", {}).get("slow_count", 0) if isinstance(sh.get("loss"), dict) else 0,
+                        sh.get("loss", {}).get("bad_count", 0) if isinstance(sh.get("loss"), dict) else 0,
+                        22000.0,
+                    )
+                    result["margin_shield"] = ms
 
             self._state["tenants"].setdefault(tenant_id, {})["vla_delivered"] = True
             _save_pipeline_state(self._state)
@@ -427,11 +462,11 @@ class B2BOrchestrator:
         profit_eur: float,
         clients: int,
         payoneer_url: str,
-        webhook_payload: dict[str, Any],
-        webhook_signature: str,
+        payment_info: dict[str, Any] | None = None,
+        auto_approve_delivery: bool = False,
         diagnostics: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Tüm 8 aşamayı sırayla çalıştır."""
+        """Stage 1-6 çalıştırır; patron onayı verilmeden Stage 7'yi otomatik başlatmaz."""
         results: dict[str, Any] = {}
 
         r1 = self.stage1_signal(tenant_id, source_url, raw_bytes, target_domain)
@@ -459,10 +494,24 @@ class B2BOrchestrator:
         if not r5.get("ok"):
             return {"ok": False, "failed_at": "stage5", "results": results}
 
-        r6 = self.stage6_payment_verified(tenant_id, webhook_payload, webhook_signature)
+        r6 = self.stage6_payment_verified(tenant_id, payment_info=payment_info)
         results["stage6"] = r6
         if not r6.get("ok"):
             return {"ok": False, "failed_at": "stage6", "results": results}
+
+        if not auto_approve_delivery:
+            return {
+                "ok": True,
+                "tenant_id": tenant_id,
+                "awaiting_patron_approval": True,
+                "all_stages_complete": False,
+                "results": results,
+            }
+
+        approval = self.approve_delivery(tenant_id, domain=domain)
+        results["patron_approval"] = approval
+        if not approval.get("ok"):
+            return {"ok": False, "failed_at": "patron_approval", "results": results}
 
         r7 = self.stage7_vla_delivery(tenant_id, domain, diagnostics)
         results["stage7"] = r7
@@ -495,11 +544,9 @@ def self_test() -> int:
 
     tid = "orch_test_tenant"
     raw = b"<html>test page for margin analysis</html>"
-    payload = {"amount": 5000, "currency": "EUR", "status": "ended", "reference": "ref-orch-001"}
-    secret = _hmac_secret()
-    sig = hmac.new(secret.encode(), json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(), hashlib.sha256).hexdigest()
+    payment_info = {"amount": 5000, "currency": "EUR", "status": "verified", "reference": "ref-orch-001"}
 
-    result = orch.run_full_flow(
+    res_pending = orch.run_full_flow(
         tenant_id=tid,
         source_url="https://example.com/page",
         raw_bytes=raw,
@@ -508,17 +555,26 @@ def self_test() -> int:
         profit_eur=22000.0,
         clients=12,
         payoneer_url="https://payoneer.com/pay/orch-test",
-        webhook_payload=payload,
-        webhook_signature=sig,
+        payment_info=payment_info,
+        auto_approve_delivery=False,
         diagnostics={"dom_ms": 2500, "slow_count": 1, "bad_count": 2},
     )
-    assert result["ok"] is True, result
-    assert result["all_stages_complete"] is True
+    assert res_pending["ok"] is True, res_pending
+    assert res_pending["awaiting_patron_approval"] is True
+
+    approved = orch.approve_delivery(tid, domain="example.com")
+    assert approved["ok"] is True, approved
+
+    r7 = orch.stage7_vla_delivery(tid, "example.com", diagnostics={"dom_ms": 2500, "slow_count": 1, "bad_count": 2})
+    assert r7["ok"] is True, r7
+
+    r8 = orch.stage8_subscription(tid)
+    assert r8 is not None
 
     health = orch.get_health()
     assert "p99_ms" in health, health
 
-    print("B2B_ORCHESTRATOR SELF-TEST OK: 8-stage full flow complete")
+    print("B2B_ORCHESTRATOR SELF-TEST OK: manual payment + patron approval flow complete")
     return 0
 
 

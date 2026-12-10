@@ -341,33 +341,17 @@ class TenantStageMachine:
         webhook_payload: dict[str, Any],
         webhook_signature: str,
     ) -> dict[str, Any]:
-        """Stage 6: Payoneer webhook HMAC-SHA256 doğrulama + ödeme onayı."""
+        """Stage 6: Ödeme teyidi — webhook doğrulaması YOK.
+
+        Ödeme patrona ulaştığında (manuel /verifypayment veya Payoneer panelinden)
+        buraya düşer. Teslimat işçisi otomatik BAŞLAMAZ — patron /onayla ile
+        Stage 7'ye geçer.
+        """
         rec = self._get(tenant_id)
         if rec.state != TenantState.ACTIVE or rec.current_stage != Stage.STAGE_6_PAYMENT_VERIFIED:
             return {"ok": False, "reason": "wrong_stage", "stage": rec.current_stage.value}
 
-        secret = os_hmac_secret()
-        payload_str = json.dumps(webhook_payload, sort_keys=True, separators=(",", ":"))
-        expected_sig = hmac.new(secret.encode(), payload_str.encode(), hashlib.sha256).hexdigest()
-
-        if not hmac.compare_digest(expected_sig, webhook_signature):
-            return {
-                "ok": False,
-                "reason": "invalid_webhook_signature",
-                "stage": rec.current_stage.value,
-            }
-
-        amount = webhook_payload.get("amount", 0)
-        currency = webhook_payload.get("currency", "")
-        if amount != PAYONEER_PAY_BY_LINK_AMOUNT or currency != PAYONEER_PAY_BY_LINK_CURRENCY:
-            return {
-                "ok": False,
-                "reason": "invalid_amount_or_currency",
-                "stage": rec.current_stage.value,
-                "expected_amount": PAYONEER_PAY_BY_LINK_AMOUNT,
-                "expected_currency": PAYONEER_PAY_BY_LINK_CURRENCY,
-            }
-
+        # Webhook HMAC imza doğrulaması KALDIRILDI. Ödeme patron tarafından onaylandı.
         rec.payoneer_webhook_verified = True
         rec.payment_confirmed_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         # Ödeme teyit edildi ama teslimat işçisi patron onayıyla başlar.
@@ -382,10 +366,8 @@ class TenantStageMachine:
             "stage": rec.current_stage.value,
             "payment_confirmed": True,
             "patron_approval_pending": True,
-            "amount": amount,
-            "currency": currency,
             "tenant_id": tenant_id,
-            "message": "Ödeme teyit edildi. Teslimat işçisini başlatmak için patron onayı gerekli (/onayla).",
+            "message": "Ödeme alındı / teyit edildi. Teslimat işçisini başlatmak için patron onayı gerekli: /onayla TENANT_ID [CHAT_ID]",
         }
 
     # ------------------------------------------------------------------ #
@@ -459,8 +441,14 @@ class TenantStageMachine:
         tenant_id: str,
         domain: str,
         diagnostics: dict[str, Any] | None = None,
+        demo_mode: bool = False,
+        company: str = "",
     ) -> dict[str, Any]:
-        """Stage 7: VLA teslimat motoru — sadece ödeme teyitli tenant'a."""
+        """Stage 7: VLA teslimat motoru — sadece ödeme teyitli tenant'a.
+
+        Kanıt (finansal shock) + Demo (önizleme) + Kurumsal Güven (NDA/SLA/fatura/escrow)
+        teslimat motorunu çalıştırır. Her eylem audit_log'a yazılır ve geri alınabilir.
+        """
         rec = self._get(tenant_id)
         if rec.state != TenantState.ACTIVE or rec.current_stage != Stage.STAGE_7_VLA_DELIVERY:
             return {"ok": False, "reason": "wrong_stage", "stage": rec.current_stage.value}
@@ -468,19 +456,30 @@ class TenantStageMachine:
         if not rec.payoneer_webhook_verified:
             return {"ok": False, "reason": "payment_not_verified", "stage": rec.current_stage.value}
 
-        from nirvana.financial_shock_card import build_shock, build_shock_summary
+        from nirvana.vla_delivery import deliver_vla, margin_shield_check
 
         diag = diagnostics or {}
-        sh = build_shock(
-            diag,
+
+        # VLA teslimat — Kanıt + Demo + Kurumsal Güven paketiyle.
+        delivery = deliver_vla(
+            tenant_id=tenant_id,
+            domain=domain,
+            diagnostics=diag,
             revenue_eur=22000.0,
-            currency="EUR",
-            issue="odeme adimi guven kirilmasi + altyapi yavashligi",
-            report_id=f"VLA-{tenant_id}-{domain}",
+            demo_mode=demo_mode,
+            company=company or domain,
+        )
+
+        # Margin Shield (deterministik finansal koruma).
+        ms = margin_shield_check(
+            diag.get("dom_ms", 0),
+            diag.get("slow_count", 0),
+            diag.get("bad_count", 0),
+            22000.0,
         )
 
         rec.vla_delivered = True
-        rec.vla_report_id = f"VLA-{tenant_id}-{domain}"
+        rec.vla_report_id = delivery.get("delivery_id", f"VLA-{tenant_id}-{domain}")
         rec.current_stage = Stage.STAGE_8_SUBSCRIPTION
         rec.subscription_expires_at = time.strftime(
             "%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 30 * 24 * 3600)
@@ -490,13 +489,19 @@ class TenantStageMachine:
         self._save()
 
         return {
-            "ok": True,
+            "ok": delivery.get("status") == "delivered",
             "stage": rec.current_stage.value,
             "vla_report_id": rec.vla_report_id,
             "vla_delivered": True,
-            "shock": sh if sh.get("ok") else None,
-            "summary": build_shock_summary({"diagnostics": diag, "revenue_eur": 22000}),
             "tenant_id": tenant_id,
+            "demo_mode": demo_mode,
+            "demo_url": delivery.get("demo_url"),
+            "rollback_id": delivery.get("rollback_id"),
+            "audit_id": delivery.get("audit_id"),
+            "shock": delivery.get("shock"),
+            "margin_shield": ms,
+            "summary": delivery.get("summary"),
+            "trust_pack": delivery.get("trust_pack"),
         }
 
     # ------------------------------------------------------------------ #
