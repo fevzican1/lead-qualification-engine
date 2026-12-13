@@ -960,8 +960,8 @@ async def cmd_iade(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         chat = context.args[0] if context.args else None
         if not chat:
             await update.message.reply_text(
-                "Kullanım: /iade CHATID
-Musteri iade talebini baslatir. Patron onayi istenecektir."
+                "Kullanım: /iade CHATID\n"
+                "Müşteri iade talebini başlatır. Patron onayı istenecektir."
             )
             return
         chat_id = int(chat)
@@ -976,19 +976,14 @@ Musteri iade talebini baslatir. Patron onayi istenecektir."
         import owner_notify
         asyncio.to_thread(
             owner_notify.send,
-            "🛑 İDADE TALİPİ
-"
-            "💰 Tutar: 5.000 EUR
-"
-            f"🌐 Müşteri: {who}
-"
-            "⚙️ Durum: Musteri iade talebini verdi — teslimat durduruldu."
+            "🛑 İDADE TALİPİ\n"
+            "💰 Tutar: 5.000 EUR\n"
+            f"🌐 Müşteri: {who}\n"
+            "⚙️ Durum: Müşteri iade talebini verdi — teslimat durduruldu."
         )
         await update.message.reply_text(
-            "🛑 İade talebi başlatıldı.
-"
-            "Patrona Telegram üzerinden bildirim gönderildi.
-"
+            "🛑 İade talebi başlatıldı.\n"
+            "Patrona Telegram üzerinden bildirim gönderildi.\n"
             "Teslimat işçisi durduruldu."
         )
     except (ValueError, TypeError, Exception) as exc:
