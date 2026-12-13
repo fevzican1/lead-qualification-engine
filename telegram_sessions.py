@@ -112,6 +112,10 @@ def mark_hot(chat_id: int) -> None:
 
 
 def mark_declined(chat_id: int) -> None:
+    """Musteri reddetti / islem iptal: sohbeti pasifle ve takip iptal et."""
+    _put(chat_id, declined=True, followup_sent=True, last_at=_now().isoformat())
+
+
 def mark_refund(chat_id: int) -> None:
     """Müşteri iade talebi: ödeme onayı/iade kaydı.
 
@@ -126,8 +130,6 @@ def is_refunded(chat_id: int) -> bool:
     """Müşteri iade edilmiş mi?"""
     return bool(_row(chat_id).get("payment_verified") is False and
               _row(chat_id).get("provider_payment_reference") == "")
-
-    _put(chat_id, declined=True, followup_sent=True, last_at=_now().isoformat())
 
 
 def is_declined(chat_id: int) -> bool:

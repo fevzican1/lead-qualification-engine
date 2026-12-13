@@ -456,6 +456,14 @@ class TenantStageMachine:
         if not rec.payoneer_webhook_verified:
             return {"ok": False, "reason": "payment_not_verified", "stage": rec.current_stage.value}
 
+        if not rec.patron_approved_at:
+            return {
+                "ok": False,
+                "reason": "patron_approval_required",
+                "stage": rec.current_stage.value,
+                "message": "Teslimat işçisi patron onayı bekliyor: /onayla TENANT_ID [CHAT_ID]",
+            }
+
         from nirvana.vla_delivery import deliver_vla, margin_shield_check
 
         diag = diagnostics or {}

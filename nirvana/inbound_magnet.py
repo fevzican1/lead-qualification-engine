@@ -179,6 +179,38 @@ def generate_llms_txt(*_args: Any, **_kwargs: Any) -> str:
 
 
 # ---------------------------------------------------------------------------
+# 6. Geriye dönük uyumluluk stub'ları (E2E-12 diagnostic / proof card yolu)
+# Global görünürlük kapalı olduğu için bu fonksiyonlar hiçbir dosya/istek
+# üretmeden `disabled` döner; testler ve eski çağrılar bozulmadan çalışır.
+# ---------------------------------------------------------------------------
+
+def self_serve_diagnostic(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+    """E2E-12 diagnostic yolu için backward-compat stub.
+
+    Canlı tanışma/diagnostic sayfası üretmez; global görünürlük kapalı.
+    """
+    return {
+        "enabled": False,
+        "diagnostic": None,
+        "reason": "global_visibility_disabled",
+    }
+
+
+def generate_proof_card(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+    """Proof card üretimi için backward-compat stub (testler tarafından import edilir).
+
+    Gerçek Proof Card PNG'i `micro_audit_proof_agent` (GitHub Actions) tarafından
+    üretilir ve `state/proof_cards.json` üzerinden `proof_card` modülü ile
+    sunulur; burada hiçbir dosya üretilmez.
+    """
+    return {
+        "enabled": False,
+        "proof_card": None,
+        "reason": "global_visibility_disabled",
+    }
+
+
+# ---------------------------------------------------------------------------
 # 3. Gerçek Kanıt Kapısı + Rolling Buffer + Priority Queue (Zero-Starvation)
 # ---------------------------------------------------------------------------
 
@@ -308,7 +340,7 @@ def dispatch_top_100_batch(
     state = _load_state()
     pool: dict[str, dict[str, Any]] = state.get("pool", {})
 
-    queued = [c for c in pool.values() if c.get("status") == "QUEUED"]
+    queued = [c for c in pool.values() if c.get("status") in ("QUEUED", "DEFERRED_QUOTA")]
     # Max-heap (negatif priority_score) ile en yüksek değerli adaylar en öne alınır
     heap = [(-float(c["priority_score"]), c["tenant_id"], c) for c in queued]
     heapq.heapify(heap)
