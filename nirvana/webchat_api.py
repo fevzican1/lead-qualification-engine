@@ -141,20 +141,65 @@ async def webchat_message(msg: WebchatMessage) -> dict[str, Any]:
     sess["context"]["last_seen"] = time.time()
     _save_sessions(sessions)
 
-    # Otomatik satış temsilcisi: ödeme linkini iletir (demo ödeme butonu).
-    from nirvana.payment import payment_link
-
-    reply = (
-        f"Merhaba! {msg.agency or 'Değerli Müşteri'} için özel ödeme linkiniz hazır: "
-        f"{payment_link()}\n"
-        f"İşlem hatasız ve şifreli (tenant şeması: {schema})."
-    )
+    # Cevap: webchat_server'in gerçek beyni (_brain_reply) üzerinden üretilir;
+    # sunucu yüklü değilse webchat_core.fallback_reply devreye girer (sabit şablon yok).
+    lang = ""
+    try:
+        from webchat_core import detect_lang as _detect_lang
+        lang = _detect_lang(msg.message)
+    except Exception:  # noqa: BLE001
+        lang = "tr"
+    brain_session = {
+        "sid": str(msg.chat_id),
+        "name": str(sess.get("company") or msg.agency or ""),
+        "lang": lang,
+        "brief": str((sess.get("context") or {}).get("last_message") or ""),
+        "history": list((sess.get("context") or {}).get("history") or []),
+    }
+    reply = ""
+    try:
+        from webchat_server import _brain_reply as _ws_brain  # type: ignore
+        result = await _ws_brain(brain_session, msg.message)
+        if isinstance(result, tuple) and result:
+            reply = str(result[0] or "").strip()
+        elif isinstance(result, str):
+            reply = result.strip()
+    except Exception as exc:  # noqa: BLE001 — beyin hatasi yaniti sessizce yedekler
+        logger.warning("webchat_server brain cagrisi basarisiz: %s", str(exc)[:140])
+    if not reply:
+        try:
+            from webchat_core import fallback_reply as _fallback
+            reply = str(_fallback(lang=lang, tone="consult",
+                                  name=str(sess.get("company") or msg.agency or "")) or "").strip()
+        except Exception:  # noqa: BLE001
+            reply = ""
+    link = ""
+    try:
+        from nirvana.payment import payment_link
+        link = str(payment_link() or "").strip()
+    except Exception:  # noqa: BLE001 — link yoksa sahte link donmez
+        link = ""
+    context = dict(sess.get("context") or {})
+    history = list(context.get("history") or [])
+    history.append({"role": "user", "content": msg.message[:1200]})
+    history.append({"role": "assistant", "content": reply[:1200]})
+    context["history"] = history[-12:]
+    context["lang"] = lang
+    sess["context"] = context
+    # webchat_server._brain_reply ayni dosyaya partner_state yazmis olabilir:
+    # diskteki guncel satirla birlestir, sonra kaydet (veri kaybi yok).
+    latest = _load_sessions()
+    latest_row = latest.get(str(msg.chat_id)) if isinstance(latest, dict) else None
+    merged = dict(latest_row) if isinstance(latest_row, dict) else {}
+    merged.update(sess)
+    sessions[str(msg.chat_id)] = merged
+    _save_sessions(sessions)
     return {
         "ok": True,
         "tenant_id": tid,
         "tenant_schema": schema,
         "reply": reply,
-        "payment_link": payment_link(),
+        "payment_link": link,
         "chat_id": msg.chat_id,
     }
 

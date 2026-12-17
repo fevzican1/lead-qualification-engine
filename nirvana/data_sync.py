@@ -74,6 +74,16 @@ def saga_run(steps: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def run_batch(**kwargs: Any) -> dict[str, Any]:
-    return {"mode": "BASE/eventual-consistency",
-            "cdc": "append-only json stream",
+    """Gercek CDC akis ozeti: cdc_stream.json'dan olay sayisi (sabit metin yok)."""
+    name = str(kwargs.get("name") or "cdc_stream.json")
+    try:
+        rows = json.loads(state_path(name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rows = []
+    events = rows if isinstance(rows, list) else []
+    last_at = ""
+    if events and isinstance(events[-1], dict):
+        last_at = str(events[-1].get("at") or "")
+    return {"mode": "BASE/eventual-consistency", "stream": name,
+            "cdc_events": len(events), "last_event_at": last_at,
             "saga": "telafi zinciri hazir"}

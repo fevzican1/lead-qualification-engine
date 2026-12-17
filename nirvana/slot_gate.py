@@ -134,24 +134,51 @@ def intent_package(*, turkish: bool = True, row: dict[str, Any] | None = None,
             reservation(turkish=turkish, row=row, chat_id=chat_id))
 
 
-def run_batch() -> dict[str, Any]:
-    """CLI/gösterim dökümü — bot dışında da doğrulanabilir (ücretsiz)."""
-    demo = {"company": "Acme Engineering", "host": "acme.example"}
+def _sample_row() -> dict[str, Any]:
+    """Gercek state'ten ornek musteri satiri (telegram_sessions); yoksa bos."""
+    try:
+        import telegram_sessions as ts
+        loader = getattr(ts, "_load", None)
+        data = loader() if callable(loader) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    for row in reversed(list(data.values())):
+        if isinstance(row, dict) and (row.get("company") or row.get("host")
+                                      or row.get("target_domain")):
+            return dict(row)
+    return {}
+
+
+def run_batch(**kwargs: Any) -> dict[str, Any]:
+    """CLI/gösterim dökümü — bot dışında da doğrulanabilir (ücretsiz).
+
+    Sabit demo/Acme verisi yoktur: satir verilmezse state'teki gercek
+    telegram oturumundan alinir; hic kayit yoksa genel (isimsiz) metin uretilir.
+    """
     import json
     from nirvana.registry import state_path
+    row = kwargs.get("row") if isinstance(kwargs.get("row"), dict) else _sample_row()
+    try:
+        chat_id = int(kwargs.get("chat_id") or (row or {}).get("chat_id") or 0)
+    except (TypeError, ValueError):
+        chat_id = 0
     payload = {
         "retainer": retainer_label(),
         "slot_left": SLOT_LEFT,
         "reserve_hours": RESERVE_HOURS,
-        "diagnostic_gate_tr": diagnostic_gate(turkish=True, row=demo),
-        "diagnostic_gate_en": diagnostic_gate(turkish=False, row=demo),
-        "zero_resource_tr": zero_resource(turkish=True, row=demo),
-        "zero_resource_en": zero_resource(turkish=False, row=demo),
-        "reservation_tr": reservation(turkish=True, row=demo),
-        "reservation_en": reservation(turkish=False, row=demo),
+        "row": {"company": str((row or {}).get("company") or ""),
+                "host": str((row or {}).get("host") or "")},
+        "diagnostic_gate_tr": diagnostic_gate(turkish=True, row=row, chat_id=chat_id),
+        "diagnostic_gate_en": diagnostic_gate(turkish=False, row=row, chat_id=chat_id),
+        "zero_resource_tr": zero_resource(turkish=True, row=row),
+        "zero_resource_en": zero_resource(turkish=False, row=row),
+        "reservation_tr": reservation(turkish=True, row=row, chat_id=chat_id),
+        "reservation_en": reservation(turkish=False, row=row, chat_id=chat_id),
     }
     out = state_path("slot_gate.json")
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     tmp.replace(out)
-    return {"messages": 6, "out": str(out)}
+    return {"messages": 6, "out": str(out), "row": payload["row"]}
