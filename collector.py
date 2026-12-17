@@ -797,9 +797,11 @@ def _dedupe_urls(urls: Iterable[str]) -> list[str]:
 
 
 if __name__ == "__main__":
+    import argparse
     import json
-    import sys
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    targets = sys.argv[1:] or ["https://example.com"]
-    print(json.dumps(scan_urls(targets), indent=2))
+    parser = argparse.ArgumentParser(description="Collect public page evidence (Chromium).")
+    parser.add_argument("targets", nargs="+", help="Target URLs (explicit; no default URL)")
+    cli_args = parser.parse_args()
+    print(json.dumps(scan_urls(cli_args.targets), indent=2, ensure_ascii=False))

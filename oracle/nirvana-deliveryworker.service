@@ -7,8 +7,9 @@ Wants=network-online.target
 Type=oneshot
 WorkingDirectory=/opt/devsolve
 EnvironmentFile=-/opt/devsolve/.env
-ExecStart=/opt/devsolve/.venv/bin/python -m nirvana.runner delivery_worker
-# Light by design: max 2 jobs per run, 1 httpx request per job
+ExecStart=/opt/devsolve/.venv/bin/python -m workers.delivery_pipeline
+ExecStart=/opt/devsolve/.venv/bin/python -m workers.onboarding_worker
+# Workers adapt nirvana.delivery_worker + nirvana.onboarding_agent (max 2 jobs/run)
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=600

@@ -253,7 +253,13 @@ async def _brain_reply(session, user_text):
                 _scored_site = score_lead(user_text or "")
                 try:
                     from core import margin_proof as _mp
-                    _scan = _scan + " || " + _mp.margin_line({"dom_ms": 1800, "bad_reqs": [], "slow_res": [1]}, lang=lang)
+                    # Ölçülen gerçek HTTP ms değerini canlı tarama çıktısından al;
+                    # ölçüm yoksa kayıp satırı hiç eklenmez (uydurma metrik yok).
+                    _ms_match = re.search(r"(\d+)\s*ms", _scan or "")
+                    _measured_ms = int(_ms_match.group(1)) if _ms_match else 0
+                    if _measured_ms > 0:
+                        _scan = _scan + " || " + _mp.margin_line(
+                            {"dom_ms": _measured_ms, "bad_reqs": [], "slow_res": []}, lang=lang)
                 except Exception:
                     pass
                 return audit_reply(_scan, lang=lang), _scored_site
@@ -663,14 +669,19 @@ def _lazy_app():
             return await _demo_ask_impl(req)
         except Exception as exc_outer:
             logger.warning("demo-ask outer fail: %s", exc_outer)
+            # Sabit 22000/12/"Partner Ajans" fallback kaldirildi: sayilar kanonik
+            # profit_recipe.compute() (config/env girdileri) uzerinden uretilir.
             try:
                 from core import profit_recipe as _prf  # type: ignore
-                _r = _prf.resolve("Partner Ajans")
+                _r = _prf.resolve("")
                 _fb = _prf.demo_greeting(_prf.context_payload(_r), lang="tr")
-            except Exception:
-                _fb = "Hesaplanan kar ile devam edelim - sorunuzu tek cumleyle yazin."
-            return _JR({"ok": True, "reply": _fb, "agency": "Partner Ajans",
-                        "profit": 22000, "clients": 12})
+                return _JR({"ok": True, "reply": _fb,
+                            "agency": str(_r.get("agency") or ""),
+                            "profit": int(_r.get("headline_eur") or 0),
+                            "clients": int(_r.get("clients") or 0)})
+            except Exception as _fb_exc:
+                logger.warning("demo-ask fallback da uretilemedi: %s", _fb_exc)
+                return _JR({"ok": False, "error": "demo_ask_unavailable"})
 
     async def _demo_ask_impl(req: Request):
         try:
@@ -728,7 +739,7 @@ def _lazy_app():
             except Exception:
                 reply = "Anladim — tek cumleyle yazin, olcum planini cikaralim."
         if not (reply or "").strip():
-            pass
+            reply = fallback_reply(lang=lang, tone="consult", name=agency)
         try:
             from core import llm_router as _payr  # type: ignore
             _pay0 = str(_payr.default_payment_link() or "")
@@ -803,6 +814,21 @@ def _lazy_app():
         safe = re.sub(r"[^A-Za-z0-9_.-]", "", fname)[:64]; path = VOICE_DIR / safe
         if not path.exists() or path.suffix.lower() != ".mp3": return JSONResponse({"ok": False}, status_code=404)
         return FileResponse(str(path), media_type="audio/mpeg")
+    @f.get("/workers")
+    async def workers_status():
+        # Worker köprüsü: delivery + onboarding kuyrukları gerçek state'ten.
+        out: dict[str, Any] = {"ok": True}
+        try:
+            from workers import delivery_pipeline as _dp
+            out["delivery"] = _dp.queue_depth()
+        except Exception as exc:
+            out["delivery"] = {"error": str(exc)[:140]}
+        try:
+            from workers import onboarding_worker as _ow
+            out["onboarding"] = _ow.status()
+        except Exception as exc:
+            out["onboarding"] = {"error": str(exc)[:140]}
+        return JSONResponse(out)
     @f.get("/api/admin/status")
     async def admin_status(code: str = ""):
         expect = str(getattr(config, "ADMIN_CODE", "") or "") if config else os.getenv("ADMIN_CODE", "")

@@ -67,6 +67,16 @@ assert sf.CAPTCHA_MAX_WORKERS == 2 and fcs.CAPTCHA_MAX_WORKERS == 2, "captcha wo
 print("OK — captcha_queue:", sf.CAPTCHA_QUEUE_NAME, "| max_workers=2 | $0 (parali API yok)")
 PY
 
+echo "[4.6/6] Worker adaptörleri (delivery_pipeline + onboarding_worker) derleme/baglanti kontrolü"
+"$APP_DIR/.venv/bin/python" -m py_compile "$APP_DIR/nirvana/delivery_worker.py" "$APP_DIR/workers/delivery_pipeline.py" "$APP_DIR/workers/onboarding_worker.py"
+"$APP_DIR/.venv/bin/python" - <<'PY'
+import importlib
+for mod in ("workers.delivery_pipeline", "workers.onboarding_worker"):
+    m = importlib.import_module(mod)
+    assert callable(getattr(m, "run_batch")), mod
+print("OK — workers.delivery_pipeline + workers.onboarding_worker bagli")
+PY
+
 echo "[5/6] systemd unit + timer kurulumu"
 for f in nirvana-watchdog.service nirvana-watchdog.timer nirvana-supervisor.service nirvana-supervisor.timer nirvana-anti-idle.service nirvana-anti-idle.timer nirvana-delivery.service nirvana-delivery.timer nirvana-deliveryworker.service nirvana-deliveryworker.timer nirvana-linkedin.service nirvana-linkedin.timer nirvana-captcha.service nirvana-captcha.timer nirvana-dispatch.service nirvana-dispatch.timer nirvana-salesbot.service nirvana-pipeline.service nirvana-fuel.service nirvana-fuel.timer nirvana-jobwatch.service nirvana-jobwatch.timer nirvana-sentinel.service nirvana-sentinel.timer nirvana-quality.service nirvana-quality.timer nirvana-autopilot.service; do
   # 217/USER kok nedeni: /etc'deki ESKI unit'te 'User=devsolve' kalmissa ve

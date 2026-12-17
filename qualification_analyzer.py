@@ -296,18 +296,21 @@ def _pain_hints(lead: dict[str, Any]) -> list[str]:
 
 
 if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    demo = {
-        "url": "https://example.com",
-        "company_name": "Example Shop | Home",
-        "description": "IdeaSoft e-ticaret ve iyzico odeme.",
-        "page_excerpt": (
-            "Siparisler IdeaSoft API webhook ile iyzico tahsilatindan sonra ERP ye yazilir. "
-            "Elle Excel kalir."
-        ),
-        "stack_hints": ["IdeaSoft", "iyzico"],
-        "contact_form": {"found": True},
-        "captcha_detected": False,
-        "status": "collected",
-    }
-    print(json.dumps(qualify_lead(demo), indent=2, ensure_ascii=False))
+    parser = argparse.ArgumentParser(description="Qualify a collected lead from leads.json (no demo data).")
+    parser.add_argument("--leads", default="leads.json", help="leads.json path")
+    parser.add_argument("--url", default="", help="URL to qualify (default: first row)")
+    cli_args = parser.parse_args()
+    leads_path = Path(cli_args.leads)
+    if not leads_path.is_absolute():
+        leads_path = config.ROOT / leads_path
+    rows = json.loads(leads_path.read_text(encoding="utf-8")) if leads_path.exists() else []
+    rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    wanted = cli_args.url.rstrip("/").lower()
+    pick = next((r for r in rows if not wanted or str(r.get("url") or "").rstrip("/").lower() == wanted), None)
+    if pick is None:
+        raise SystemExit(f"Lead bulunamadi: {cli_args.url or leads_path}")
+    print(json.dumps(qualify_lead(pick), indent=2, ensure_ascii=False))

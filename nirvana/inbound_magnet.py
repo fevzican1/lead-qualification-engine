@@ -179,35 +179,54 @@ def generate_llms_txt(*_args: Any, **_kwargs: Any) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 6. Geriye dönük uyumluluk stub'ları (E2E-12 diagnostic / proof card yolu)
-# Global görünürlük kapalı olduğu için bu fonksiyonlar hiçbir dosya/istek
-# üretmeden `disabled` döner; testler ve eski çağrılar bozulmadan çalışır.
+# 6. Gerçek modül köprüleri (E2E-12 diagnostic / proof card yolu)
+# Eski stub'lar kaldırıldı: diagnostic kaydı stage_machine'ten, kanıt kartı
+# proof_card modülünden gerçek veriyle üretilir; veri yoksa sahte kart yok.
 # ---------------------------------------------------------------------------
 
-def self_serve_diagnostic(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
-    """E2E-12 diagnostic yolu için backward-compat stub.
+def self_serve_diagnostic(tenant_id: str = "", *, domain: str = "") -> dict[str, Any]:
+    """Tanışma/diagnostic sayfası kaydı — stage_machine'in gerçek kaydından.
 
-    Canlı tanışma/diagnostic sayfası üretmez; global görünürlük kapalı.
+    Kayıt yoksa 'disabled' değil açık neden döner; sayfa/URL uydurulmaz.
     """
+    if not tenant_id:
+        return {"enabled": False, "diagnostic": None, "reason": "tenant_id_required"}
+    try:
+        rec = stage_machine().get_state(tenant_id) or {}
+    except Exception as exc:  # noqa: BLE001
+        return {"enabled": False, "diagnostic": None,
+                "reason": f"stage_machine_error: {str(exc)[:80]}"}
+    diag_url = str(rec.get("diagnostic_url") or "").strip()
+    if not diag_url:
+        return {"enabled": False, "diagnostic": None, "reason": "no_diagnostic_record"}
     return {
-        "enabled": False,
-        "diagnostic": None,
-        "reason": "global_visibility_disabled",
+        "enabled": True,
+        "diagnostic": {
+            "tenant_id": tenant_id,
+            "domain": domain or str(rec.get("domain") or ""),
+            "diagnostic_url": diag_url,
+            "evidence_id": str(rec.get("evidence_id") or ""),
+            "sha256": str(rec.get("evidence_sha256") or ""),
+        },
     }
 
 
-def generate_proof_card(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
-    """Proof card üretimi için backward-compat stub (testler tarafından import edilir).
-
-    Gerçek Proof Card PNG'i `micro_audit_proof_agent` (GitHub Actions) tarafından
-    üretilir ve `state/proof_cards.json` üzerinden `proof_card` modülü ile
-    sunulur; burada hiçbir dosya üretilmez.
-    """
-    return {
-        "enabled": False,
-        "proof_card": None,
-        "reason": "global_visibility_disabled",
-    }
+def generate_proof_card(domain: str, diagnostics: dict[str, Any] | None = None,
+                        *, turkish: bool = True) -> dict[str, Any]:
+    """Kanıt kartı — nirvana.proof_card modülünden (ölçülen metrik zorunlu)."""
+    if not domain:
+        return {"enabled": False, "proof_card": None, "reason": "domain_required"}
+    try:
+        from nirvana import proof_card as _proof_card
+    except Exception as exc:  # noqa: BLE001
+        return {"enabled": False, "proof_card": None,
+                "reason": f"proof_card_unavailable: {str(exc)[:80]}"}
+    url = _proof_card.proof_url(domain)
+    if not diagnostics:
+        return {"enabled": False, "proof_card": None, "url": url,
+                "reason": "measurement_required"}
+    card = _proof_card.build_vla_proof_card(domain, diagnostics, turkish=turkish)
+    return {"enabled": True, "proof_card": card, "url": url}
 
 
 # ---------------------------------------------------------------------------

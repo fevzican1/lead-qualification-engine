@@ -71,6 +71,32 @@ def _hmac_secret() -> str:
     return os.getenv("TENANT_STAGE_HMAC_SECRET", "dev-default-secret-change-in-production")
 
 
+def _get_delivery_service(tenant_state: dict[str, Any] | None = None) -> str:
+    """Tenant icin kayitli teslimat hizmetini sec (hardcoded servis yok).
+
+    Oncelik: tenant_state icindeki acik hizmet secimi -> asama eslemesi ->
+    kayitli varsayilan hizmet. Donen deger her zaman delivery_worker.SERVICES
+    katalogunda bulunur; bilinmeyen hizmet kuyruga yazilamaz.
+    """
+    from nirvana import delivery_worker as _dw
+
+    services = _dw.SERVICES
+    state = tenant_state if isinstance(tenant_state, dict) else {}
+    for key in ("delivery_service", "service"):
+        wanted = str(state.get(key) or "").strip()
+        if wanted and wanted in services:
+            return wanted
+    stage = state.get("current_stage") or state.get("stage") or ""
+    if hasattr(stage, "get"):
+        stage = stage.get("value") or ""
+    if str(stage).strip().lower() in ("stage_7_vla_delivery", "vla_delivery"):
+        if "vla-audit" in services:
+            return "vla-audit"
+    if "infra-sweep" in services:
+        return "infra-sweep"
+    return next(iter(services))
+
+
 class B2BOrchestrator:
     """Tam otonom B2B Whitelabel + VLA teslimat motoru orkeştratörü."""
 
@@ -255,8 +281,6 @@ class B2BOrchestrator:
         }
 
     # ------------------------------------------------------------------ #
-    # Patron Ödeme Onayıyla Teslimat Başlatma — Stage 6 → Stage 7 köprüsü
-    # ------------------------------------------------------------------ #
     def approve_delivery(
         self,
         tenant_id: str,
@@ -325,9 +349,21 @@ class B2BOrchestrator:
         # 4. delivery_worker'da iş kuyruğuna al (sonra tamamen otonom)
         delivery_job = None
         if target_chat and target_domain:
-            job_res = _dworker.start_job(int(target_chat), str(target_domain), "infra-sweep")
+            service = _get_delivery_service(tenant_state)
+            job_res = _dworker.start_job(int(target_chat), str(target_domain), service)
             if job_res.get("ok"):
                 delivery_job = job_res["job"]
+
+        # 4b. Onboarding worker (workers/onboarding_worker.py): karsilama protokolu
+        #     (sozlesme paketi + Formbricks anketi) musteri sohbetine teslim edilir.
+        onboarding: dict[str, Any] = {"ok": False, "reason": "no_customer_chat"}
+        if target_chat:
+            try:
+                from workers import onboarding_worker as _onboarding
+                onboarding = _onboarding.dispatch_welcome(int(target_chat), notify=True)
+            except Exception as exc:  # noqa: BLE001 — onboarding hatasi teslimati durdurmaz
+                logger.warning("Onboarding worker cagrilamadi: %s", exc)
+                onboarding = {"ok": False, "reason": str(exc)[:120]}
 
         # 5. Metrikleri ve onay durumunu güncelle
         self._state["metrics"]["total_delivered"] = (
@@ -365,6 +401,7 @@ class B2BOrchestrator:
             "customer_chat_id": target_chat,
             "customer_domain": target_domain,
             "delivery_job": delivery_job,
+            "onboarding": onboarding,
             "message": "Teslimat işçisi patron onayla başlatıldı, devamı tamamen otonom.",
         }
 
