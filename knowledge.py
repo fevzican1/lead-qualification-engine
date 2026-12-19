@@ -35,7 +35,7 @@ ORACLE_FREE = {
     "ocpu": 4,
     "ram_gb": 24,
     "boot_gb": 80,
-    "model": "deepseek-r1:14b",
+    "model": "qwen2.5:7b",
     # WebChat / ajans hatti hafif model (4 vCPU Ampere dostu). oracle.json
     # overlay ile ezilebilir; burada da bulunur ki overlay okunamazsa
     # enforce_model() 14B'ye yonlendirmesin (YAVAS = DONMA riski).

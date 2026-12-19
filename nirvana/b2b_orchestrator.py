@@ -229,7 +229,7 @@ class B2BOrchestrator:
         amt = float(info.get("amount", amount_eur))
         curr = str(info.get("currency", currency))
 
-        # Webhook doğrulaması olmadan manuel teyit kaydı
+        # Manuel teyit kaydı (webhook YOK — patron teyidi Telegram üzerinden)
         result = self._stage_machine.stage6_payment_verified(tenant_id, info, "")
         if not result.get("ok"):
             result = {
@@ -354,8 +354,23 @@ class B2BOrchestrator:
             if job_res.get("ok"):
                 delivery_job = job_res["job"]
 
+        # 4a. Aninda tedarik: partner kaydi + API anahtari + ilk teslimat tohumu.
+        #     (Webhook YOK; yalnizca patron /onayla sonrasi burada calisir.)
+        provisioning: dict[str, Any] = {}
+        if target_chat:
+            try:
+                from core import whitelabel_provision as _prov  # type: ignore
+                provisioning = _prov.provision_paid_chat(
+                    int(target_chat),
+                    amount=str(tenant_state.get("payment_amount_eur", 5000)),
+                    currency=str(tenant_state.get("payment_currency", "EUR")),
+                ) or {}
+            except Exception as exc:  # noqa: BLE001 — tedarik hatasi teslimati durdurmaz
+                logger.warning("Aninda tedarik atlandi: %s", exc)
+                provisioning = {"ok": False, "reason": str(exc)[:120]}
+
         # 4b. Onboarding worker (workers/onboarding_worker.py): karsilama protokolu
-        #     (sozlesme paketi + Formbricks anketi) musteri sohbetine teslim edilir.
+        #     (sozlesme paketi) musteri sohbetine teslim edilir.
         onboarding: dict[str, Any] = {"ok": False, "reason": "no_customer_chat"}
         if target_chat:
             try:

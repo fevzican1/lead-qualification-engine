@@ -1,0 +1,19 @@
+[Unit]
+Description=Nirvana proxy havuzu yenileme (ucretsiz proxy test + .env PROXY_POOL)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/devsolve
+EnvironmentFile=-/opt/devsolve/.env
+ExecStart=/opt/devsolve/.venv/bin/python -m nirvana.proxy_pool --refresh
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=180
+MemoryHigh=384M
+MemoryMax=512M
+CPUQuota=25%
+TasksMax=32
+# Fail-open: proxy bulunamazsa dogrudan baglantiya duser; servis hatti durdurmaz.
+SuccessExitStatus=0 1

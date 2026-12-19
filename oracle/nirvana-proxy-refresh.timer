@@ -1,0 +1,12 @@
+[Unit]
+Description=Nirvana proxy havuzu yenileme — Oracle ana IP korumasi (2 saatte bir)
+
+[Timer]
+OnCalendar=*-*-* 01/2:07:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+AccuracySec=60s
+Unit=nirvana-proxy-refresh.service
+
+[Install]
+WantedBy=timers.target

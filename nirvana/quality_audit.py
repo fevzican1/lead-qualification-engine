@@ -26,7 +26,7 @@ CHECKS: tuple[str, ...] = (
     "whitelabel_demo_pay",
     "webchat_close",
     "uptime_zero_error",
-    "payoneer_webhook",
+    "payment_gate",
     "telegram_c2",
     "spam_ip_shield",
     "oracle_github_quota",
@@ -285,8 +285,8 @@ def _routes_ok() -> bool:
         return True
 
 
-def probe_payoneer_webhook() -> dict[str, Any]:
-    """Satir 7: odeme linki + webhook/HMAC teyit altyapisi."""
+def probe_payment_gate() -> dict[str, Any]:
+    """Satir 7: sabit 5000 EUR odeme linki + Telegram /onayla teyit zinciri."""
     try:
         from nirvana import payment as _pay  # type: ignore
         try:
@@ -309,7 +309,7 @@ def probe_payoneer_webhook() -> dict[str, Any]:
             return {"ok": False, "detail": "teyit zinciri eksik"}
         return {"ok": True, "detail": "5000 EUR link + teyit zinciri hazir"}
     except Exception as exc:  # noqa: BLE001
-        return _fail_open("payoneer/webhook", exc)
+        return _fail_open("odeme kapi/link", exc)
 
 
 def probe_telegram_c2() -> dict[str, Any]:
@@ -439,7 +439,7 @@ PROBES: dict[str, Callable[[], dict[str, Any]]] = {
     "whitelabel_demo_pay": probe_whitelabel_demo_pay,
     "webchat_close": probe_webchat_close,
     "uptime_zero_error": probe_uptime_zero_error,
-    "payoneer_webhook": probe_payoneer_webhook,
+    "payment_gate": probe_payment_gate,
     "telegram_c2": probe_telegram_c2,
     "spam_ip_shield": probe_spam_ip_shield,
     "oracle_github_quota": probe_oracle_github_quota,
@@ -654,7 +654,7 @@ def self_test() -> int:
     assert res["ok"] is True and float(state["cooldowns"]["fuel_feeds"]) == 1010.0
     assert decide(red_probes, state, now=1020.0) == []
     rep_only = {name: {"ok": True, "detail": ""} for name in CHECKS}
-    rep_only["payoneer_webhook"] = {"ok": False, "detail": "test"}
+    rep_only["payment_gate"] = {"ok": False, "detail": "test"}
     decide(rep_only, {}, now=1000.0)
     assert decide(rep_only, {}, now=1010.0) == []
     print("QUALITY_AUDIT SELF-TEST OK: skor=%s red=%s (eylem yok)" % (

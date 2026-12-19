@@ -7,7 +7,7 @@ Her tenant_id için bağımsız yaşam döngüsü durum makinesi:
   Stage 3: Bildirim & Tanı (Dispatch) — Kişiselleştirilmiş Diagnostic URL
   Stage 4: Stateful Handoff & Webchat — HMAC-SHA256 token
   Stage 5: İkna & Ödeme (Checkout) — Payoneer PAY_BY_LINK 5.000 EUR
-  Stage 6: Ödeme Teyidi & Alarm — Payoneer Webhook (HMAC-SHA256)
+  Stage 6: Ödeme Teyidi & Alarm — Patron teyidi (/verifypayment → /onayla)
   Stage 7: Akıllı VLA Teslimat Motoru — VLA + Margin Shield
   Stage 8: Abonelik & Müşteri Hafızası — PASSIVE mode + yenileme
 
@@ -76,9 +76,10 @@ class TenantStageRecord:
     webchat_token: str | None = None
     webchat_token_exp: float | None = None
     payoneer_link: str | None = None
-    payoneer_webhook_verified: bool = False
+    # Otonom OLMAYAN tek adım: ödeme teyidi patronun Telegram /onayla komutuyla düşer.
+    payment_verified: bool = False
     payment_confirmed_at: str | None = None
-    # Ödeme webhook teyidi sonrası patron onayı beklemede mi? (Stage 6 → Stage 7 köprüsü)
+    # Ödeme teyidi sonrası patron onayı beklemede mi? (Stage 6 → Stage 7 köprüsü)
     patron_approval_pending: bool = False
     patron_approved_at: str | None = None
     # Müşteri Telegram sohbeti (teslimat işçisi için fulfillment_ready kurulumu)
@@ -333,15 +334,15 @@ class TenantStageMachine:
         }
 
     # ------------------------------------------------------------------ #
-    # Stage 6: Ödeme Teyidi & Alarm — Payoneer Webhook (HMAC-SHA256)
+    # Stage 6: Ödeme Teyidi & Alarm — Patron teyidi (/verifypayment → /onayla)
     # ------------------------------------------------------------------ #
     def stage6_payment_verified(
         self,
         tenant_id: str,
-        webhook_payload: dict[str, Any],
-        webhook_signature: str,
+        payment_payload: dict[str, Any] | None = None,
+        payment_reference: str = "",
     ) -> dict[str, Any]:
-        """Stage 6: Ödeme teyidi — webhook doğrulaması YOK.
+        """Stage 6: Ödeme teyidi — webhook YOK, patron teyidi.
 
         Ödeme patrona ulaştığında (manuel /verifypayment veya Payoneer panelinden)
         buraya düşer. Teslimat işçisi otomatik BAŞLAMAZ — patron /onayla ile
@@ -351,8 +352,8 @@ class TenantStageMachine:
         if rec.state != TenantState.ACTIVE or rec.current_stage != Stage.STAGE_6_PAYMENT_VERIFIED:
             return {"ok": False, "reason": "wrong_stage", "stage": rec.current_stage.value}
 
-        # Webhook HMAC imza doğrulaması KALDIRILDI. Ödeme patron tarafından onaylandı.
-        rec.payoneer_webhook_verified = True
+        # Ödeme teyidi patronun Telegram komutuyla kaydedilir (webhook dinlenmez).
+        rec.payment_verified = True
         rec.payment_confirmed_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         # Ödeme teyit edildi ama teslimat işçisi patron onayıyla başlar.
         # Stage 7'e otomatik GEÇİLMEZ — patron /onayla komutuyla tetiklenir.
@@ -407,7 +408,7 @@ class TenantStageMachine:
                 "stage": rec.current_stage.value,
                 "tenant_id": tenant_id,
             }
-        if not rec.payoneer_webhook_verified:
+        if not rec.payment_verified:
             return {
                 "ok": False,
                 "reason": "payment_not_verified",
@@ -453,7 +454,7 @@ class TenantStageMachine:
         if rec.state != TenantState.ACTIVE or rec.current_stage != Stage.STAGE_7_VLA_DELIVERY:
             return {"ok": False, "reason": "wrong_stage", "stage": rec.current_stage.value}
 
-        if not rec.payoneer_webhook_verified:
+        if not rec.payment_verified:
             return {"ok": False, "reason": "payment_not_verified", "stage": rec.current_stage.value}
 
         if not rec.patron_approved_at:
@@ -638,13 +639,16 @@ def self_test() -> int:
     assert r5["stage"] == Stage.STAGE_6_PAYMENT_VERIFIED.value
     assert r5["amount"] == 5000
 
-    # Stage 6 — valid webhook
+    # Stage 6 — patron ödeme teyidi (webhook yok)
     payload = {"amount": 5000, "currency": "EUR", "status": "ended", "reference": "ref-123"}
     secret = os_hmac_secret()
     sig = hmac.new(secret.encode(), json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(), hashlib.sha256).hexdigest()
     r6 = m.stage6_payment_verified(tid, payload, sig)
     assert r6["ok"] is True, r6
-    assert r6["stage"] == Stage.STAGE_7_VLA_DELIVERY.value
+    # Otonom OLMAYAN tek adim: patron onayi (/onayla) -> Stage 7
+    r6b = m.patron_approve_delivery(tid)
+    assert r6b["ok"] is True, r6b
+    assert r6b["stage"] == Stage.STAGE_7_VLA_DELIVERY.value
 
     # Stage 7
     r7 = m.stage7_vla_delivery(tid, "example.com", {"dom_ms": 2500, "slow_count": 1})

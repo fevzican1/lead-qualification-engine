@@ -112,7 +112,7 @@ def diagnose(event: FailureEvent) -> str:
         ("http", "rate_limit_429"): "http_429_backoff",
         ("http", "ip_ban_403"): "http_403_proxy_rotate",
         ("db", "sqlite_wal_corrupt"): "sqlite_wal_recover",
-        ("payment", "payoneer_duplicate_webhook"): "payoneer_idempotent",
+        ("payment", "payment_duplicate_confirm"): "payoneer_idempotent",
         ("infra", "oracle_quota"): "oracle_quota_guard",
         ("ci", "build_failure"): "ci_rollback",
     }
@@ -356,7 +356,7 @@ class SelfHealingEngine:
         return {"ok": True, "detail": "WAL yedekten geri yüklendi"}
 
     def _act_payoneer_dedup(self, event: FailureEvent) -> dict[str, Any]:
-        return {"ok": True, "detail": "webhook deduplicated (tek işlem)"}
+        return {"ok": True, "detail": "mükerrer ödeme teyidi atlandı (idempotent)"}
 
     def _act_oracle_quota(self, event: FailureEvent) -> dict[str, Any]:
         return {"ok": True, "detail": "Compartment Quotas + $0 cap uygulandı"}
@@ -430,7 +430,7 @@ class SelfHealingEngine:
         return {"ok": True, "detail": "salt okunur snapshot modu"}
 
     def _fallback_skip_duplicate(self, event: FailureEvent) -> dict[str, Any]:
-        return {"ok": True, "detail": "mükerrer webhook atlandı"}
+        return {"ok": True, "detail": "mükerrer ödeme teyidi atlandı"}
 
     def _fallback_throttle_infra(self, event: FailureEvent) -> dict[str, Any]:
         return {"ok": True, "detail": "infra kısıtlandı, $0 cap içinde"}

@@ -82,7 +82,7 @@ def test_quality_audit_delivery_execution_is_repairable():
 def test_quality_audit_report_only_never_repairs():
     state: dict = {}
     red = _healthy_probes()
-    red["payoneer_webhook"] = {"ok": False, "detail": "link yer tutucu"}
+    red["payment_gate"] = {"ok": False, "detail": "link yer tutucu"}
     quality_audit.decide(red, state, now=1000.0)
     assert quality_audit.decide(red, state, now=1010.0) == []
 

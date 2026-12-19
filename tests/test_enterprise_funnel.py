@@ -231,6 +231,7 @@ def test_non_owner_cannot_verify_payment(isolated, monkeypatch):
 
 
 def test_explicit_price_and_interest_paths_skip_model(isolated, monkeypatch):
+    monkeypatch.setattr(config, "WEBCHAT_PUBLIC_URL", "")  # Telegram ici kapanis dalini test et
     monkeypatch.setattr(bot, "_is_owner", lambda cid: False)
     monkeypatch.setattr(bot, "_hot_ping", AsyncMock())
     monkeypatch.setattr(bot.owner_notify, "send", lambda *a, **kw: True)
@@ -293,6 +294,7 @@ def test_global_caps_cannot_expand_and_zero_stops(monkeypatch):
 
 
 def test_price_request_does_not_send_link_and_payment_report_stays_unverified(isolated, monkeypatch):
+    monkeypatch.setattr(config, "WEBCHAT_PUBLIC_URL", "")  # Telegram ici odeme bildirimi dalini test et
     monkeypatch.setattr(bot, "_is_owner", lambda cid: False)
     monkeypatch.setattr(bot, "_hot_ping", AsyncMock())
     monkeypatch.setattr(bot.owner_notify, "send", lambda *a, **kw: True)

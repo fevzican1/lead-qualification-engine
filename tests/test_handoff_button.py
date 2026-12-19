@@ -171,6 +171,8 @@ def test_disarm_devri_kapatir():
 # --- Uçtan uca: müşteri "patronunla görüşmek istiyorum" yazar ----------------
 
 def test_handoff_talebi_butonlu_bildirim_tetikler(monkeypatch):
+    import config as _cfg
+    monkeypatch.setattr(_cfg, "WEBCHAT_PUBLIC_URL", "")  # Telegram ici devir dalini test et
     alerts: list[dict] = []
 
     def fake_alert(text, *, target_chat_id, **kw):

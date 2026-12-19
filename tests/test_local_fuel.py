@@ -89,6 +89,7 @@ def test_local_fuel_run_batch_feeds_reservoir(tmp_path, monkeypatch):
 def test_local_fuel_full_reservoir_skips_network(tmp_path, monkeypatch):
     _isolate(tmp_path, monkeypatch)
     monkeypatch.setattr(hot_fuel, "DEFAULT_TARGET", 4)
+    monkeypatch.setattr(hot_fuel, "target", lambda: 4)
     hot_fuel.push(
         [{"url": f"https://dolu-{i}.example/iletisim", "easy_score": 90} for i in range(5)]
     )

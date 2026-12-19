@@ -27,7 +27,7 @@ from tenacity import (
     retry_if_exception_type,
     stop_after_attempt,
     wait_exponential,
-    wait_jitter,
+    wait_random,
 )
 
 from nirvana.tenant_isolation import require_tenant_id
@@ -68,7 +68,7 @@ def set_impersonation(browser: str = "chrome") -> None:
 
 def _backoff_with_jitter() -> Any:
     """tenacity bekleme stratejisi: 2^deneme + jitter (milisaniye cinsinden)."""
-    return wait_exponential(multiplier=1, min=1, max=30) + wait_jitter(max=5)
+    return wait_exponential(multiplier=1, min=1, max=30) + wait_random(0, 5)
 
 
 _retry = retry(

@@ -30,6 +30,7 @@ services:
 
   engine:
     build: .
+    init: true  # orphan/zombie reaper (PID 1) — Chromium artiklari birikmez
     restart: unless-stopped
     depends_on:
       - ollama
@@ -40,6 +41,16 @@ services:
       # OLLAMA_MODEL is set via .env file (OLLAMA_MODEL=qwen2.5:7b)
       # Remove hardcoded value to use .env: OLLAMA_MODEL=qwen2.5:7b
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      # Playwright/Chromium: /dev/shm yerine disk kullan (OOM-siz container)
+      PLAYWRIGHT_CHROMIUM_ARGS: "--disable-dev-shm-usage"
+    # Chromium icin paylasilan bellek + cgroup kaynak tavani (4 OCPU / 24 GB VM)
+    shm_size: "2gb"
+    mem_limit: 3g
+    cpus: 1.5
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     command: python -c "import time,subprocess,os; os.chdir('/app'); subprocess.Popen(['python','telegram_sales_bot.py']); subprocess.call(['python','auto_runner.py'])"
 
 volumes:

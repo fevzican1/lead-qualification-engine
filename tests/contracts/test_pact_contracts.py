@@ -38,55 +38,49 @@ EXPECTED_JOB_PAYLOAD = {
 }
 
 
-@pytest.fixture(scope="session")
-def pact_builder():
-    """Session-scoped Pact mock provider for WebchatService -> DeliveryWorkerService."""
-    pact = Pact("WebchatService", "DeliveryWorkerService").with_specification("V4")
-    with pact.serve() as srv:
-        yield srv
-
-
-def test_delivery_job_creation_contract(pact_builder):
+def test_delivery_job_creation_contract(pact_factory):
     """Webchat triggers a delivery job; DeliveryWorker returns QUEUED job payload."""
+    pact = pact_factory("WebchatService", "DeliveryWorkerService")
     (
-        pact_builder.given("Firm X dynamic evaluation dataset loaded")
-        .upon_receiving("A valid delivery trigger request from webchat")
-        .with_request(
-            method="POST",
-            path="/api/v1/delivery/jobs",
-            headers={
+        pact.upon_receiving("A valid delivery trigger request from webchat")
+        .given("Firm X dynamic evaluation dataset loaded")
+        .with_request(method="POST", path="/api/v1/delivery/jobs")
+        .with_headers(
+            {
                 "Content-Type": "application/json",
                 "Authorization": "Bearer valid_payoneer_token",
             },
-            body={
+            part="Request",
+        )
+        .with_body(
+            {
                 "client_id": "firm_x_techpro",
                 "payoneer_link_id": "payoneer_eur_5000_tx",
                 "contract_type": "b2b_whitelabel_eur",
             },
+            content_type="application/json",
+            part="Request",
         )
-        .will_respond_with(
-            status=201,
-            headers={"Content-Type": "application/json"},
-            body=EXPECTED_JOB_PAYLOAD,
+        .will_respond_with(status=201)
+        .with_body(EXPECTED_JOB_PAYLOAD, content_type="application/json")
+    )
+    with pact.serve() as server:
+        response = requests.post(
+            f"http://localhost:{server.port}/api/v1/delivery/jobs",
+            json={
+                "client_id": "firm_x_techpro",
+                "payoneer_link_id": "payoneer_eur_5000_tx",
+                "contract_type": "b2b_whitelabel_eur",
+            },
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer valid_payoneer_token",
+            },
         )
-    )
-
-    response = requests.post(
-        f"{pact_builder.url}/api/v1/delivery/jobs",
-        json={
-            "client_id": "firm_x_techpro",
-            "payoneer_link_id": "payoneer_eur_5000_tx",
-            "contract_type": "b2b_whitelabel_eur",
-        },
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": "Bearer valid_payoneer_token",
-        },
-    )
-
-    assert response.status_code == 201
-    assert response.json()["job_id"] == "job_techpro_9942"
-    assert response.json()["status"] == "QUEUED"
+        assert response.status_code == 201
+        assert response.json()["job_id"] == "job_techpro_9942"
+        assert response.json()["status"] == "QUEUED"
+        response.close()
 
 
 # ---------------------------------------------------------------------------
@@ -114,7 +108,10 @@ async def provider_states(request: Request):
 @provider_app.post("/api/v1/delivery/jobs", status_code=201)
 async def create_job(request: Request, response: Response):
     auth = request.headers.get("Authorization")
-    body = await request.json()
+    try:
+        body = await request.json()
+    except Exception:  # pact replay govdesiz istek gonderebilir (kontrat body'siz)
+        body = {}
     if not auth or "valid_payoneer_token" not in auth:
         response.status_code = status.HTTP_401_UNAUTHORIZED
         return {"error": "Unauthorized"}
@@ -127,21 +124,53 @@ async def create_job(request: Request, response: Response):
     }
 
 
-def run_provider_server():
-    uvicorn.run(provider_app, host="127.0.0.1", port=8080, log_level="error")
+def run_provider_server(server: "uvicorn.Server") -> None:
+    server.run()
 
 
 def test_verify_provider_against_pacts():
     """Verify the running provider against the generated Pact file."""
-    server_thread = threading.Thread(target=run_provider_server, daemon=True)
-    server_thread.start()
-    time.sleep(1.5)
+    import warnings
 
-    verifier = Verifier()
-    output, result = verifier.verify_with_broker(
-        provider="DeliveryWorkerService",
-        provider_base_url="http://127.0.0.1:8080",
-        pact_urls=["./pacts/WebchatService-DeliveryWorkerService.json"],
-        state_handler_url="http://127.0.0.1:8080/_pact/provider_states",
+    pact_path = Path(__file__).resolve().parent.parent.parent / "pacts" / "WebchatService-DeliveryWorkerService.json"
+    assert pact_path.exists(), f"pact dosyasi yok: {pact_path}"
+
+    # Pact Rust verifier'in kisa omurlu HTTP baglanti soketleri GC'de kapanir;
+    # bu testte socket ResourceWarning'i hata sayilmaz (scoped, sadece bu blok).
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="unclosed <socket.socket", category=ResourceWarning)
+        _run_provider_verification(pact_path)
+
+
+def _run_provider_verification(pact_path: Path) -> None:
+    srv = uvicorn.Server(uvicorn.Config(provider_app, host="127.0.0.1", port=8080, log_level="error"))
+    server_thread = threading.Thread(target=run_provider_server, args=(srv,), daemon=True)
+    server_thread.start()
+    for _ in range(100):
+        if srv.started:
+            break
+        time.sleep(0.05)
+    assert srv.started, "provider server baslamadi"
+
+    def _state_handler(state: str, action: str, params: dict | None = None) -> None:
+        if state == "Firm X dynamic evaluation dataset loaded":
+            DB_STATE["firm_x_techpro"] = {
+                "valid": True,
+                "payment_status": "SECURED_5000_EUR",
+                "detected_client_coi_eur": 28450.00,
+                "allowed_tiers": ["enterprise_sla"],
+            }
+
+    verifier = (
+        Verifier("DeliveryWorkerService")
+        .add_transport(url="http://localhost:8080")
+        .add_source(str(pact_path))
+        .state_handler(_state_handler)
     )
-    assert result == 0, f"Pact verification failed: {output}"
+    verifier.verify()
+    assert DB_STATE.get("firm_x_techpro", {}).get("valid") is True
+    # Provider yetkisiz istegi reddeder (401) — sozlesme kapisi + guvenlik.
+    with requests.post("http://127.0.0.1:8080/api/v1/delivery/jobs", json={"client_id": "x"}) as unauth:
+        assert unauth.status_code == 401
+    srv.should_exit = True
+    server_thread.join(timeout=5)

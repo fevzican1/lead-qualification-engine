@@ -12,7 +12,8 @@ ROOT = Path(config.ROOT)
 
 def test_registry_defines_exactly_thirty_modules():
     modules = MODULES()
-    assert len(modules) == 44
+    # anti_idle_guardian kaldirildi (PAYG) → 43 modul.
+    assert len(modules) == 43
     letters = sorted((m["letter"] for m in modules.values()),
                      key=lambda L: (len(L), L))
     assert letters == (list("ABCDEFGH")
@@ -73,7 +74,7 @@ def test_oracle_units_exist():
                  "nirvana-linkedin.service", "nirvana-linkedin.timer",
                  "nirvana-captcha.service", "nirvana-captcha.timer",
                  "nirvana-dispatch.service", "nirvana-dispatch.timer",
-                 "nirvana-idleguard.service", "nirvana-idleguard.timer",
+                 "nirvana-proxy-refresh.service", "nirvana-proxy-refresh.timer",
                  "nirvana-fuel.service", "nirvana-fuel.timer",
                  "nirvana-jobwatch.service", "nirvana-jobwatch.timer",
                  "nirvana-sentinel.service", "nirvana-sentinel.timer",
@@ -83,7 +84,7 @@ def test_oracle_units_exist():
         assert (ROOT / "oracle" / name).exists(), name
     install = (ROOT / "oracle" / "nirvana_oracle_install.sh").read_text(encoding="utf-8")
     # Yeni lane'ler canlıya alma betiğine de bağlanmalı (kurulum unutulmasın).
-    assert "nirvana-idleguard.timer" in install
+    assert "nirvana-proxy-refresh.timer" in install
     assert "nirvana-dispatch.timer" in install
     assert "nirvana-salesbot.service" in install
     # İç yakıt + iş bekçisi + üst akıl + kalite denetimi canlı kurulumda etkinleşir.
@@ -102,11 +103,22 @@ def test_keepalive_workflow_guards_60_day_disable():
     assert "contents: write" in text
 
 
-def test_idleguard_unit_low_priority_and_bounded():
-    text = (ROOT / "oracle" / "nirvana-idleguard.service").read_text(encoding="utf-8")
-    # Sentetik yük gerçek işi asla aç bırakmaz: en düşük öncelik + sınırlı bellek.
-    assert "Nice=19" in text
+def test_proxy_refresh_unit_low_priority_and_bounded():
+    text = (ROOT / "oracle" / "nirvana-proxy-refresh.service").read_text(encoding="utf-8")
+    # Proxy havuzu yenileme ana hatti asla ac birakmaz: dusuk oncelik + sinirli bellek.
+    assert "Nice=15" in text
     assert "MemoryMax=" in text
+
+
+def test_removed_legacy_services_absent():
+    """Webhook / Formbricks / Idle Guardian kalintilari sistemde OLMAMALI."""
+    removed = ["nirvana-idleguard.service", "nirvana-idleguard.timer",
+               "nirvana-anti-idle.service", "nirvana-anti-idle.timer",
+               "nirvana-payoneer-webhook.service"]
+    for name in removed:
+        assert not (ROOT / "oracle" / name).exists(), name
+    assert not (ROOT / "nirvana" / "payoneer_webhook.py").exists()
+    assert not (ROOT / "nirvana" / "formbricks_onboarding.py").exists()
 
 
 def test_payment_defaults_are_5000_eur():

@@ -3,7 +3,7 @@ Runtime configuration loaded from environment variables and an optional `.env` f
 
 Required variables depend on which entrypoint you run:
 
-- `pipeline.py` needs a local Ollama daemon (`OLLAMA_MODEL`, default deepseek-r1:14b)
+- `pipeline.py` needs a local Ollama daemon (`OLLAMA_MODEL`, default qwen2.5:7b)
 - This host never sends SMTP/cold email. Outbound is Telegram + authorized contact forms only.
 - `pipeline.py --submit` also needs sender identity and Telegram username
 - `telegram_sales_bot.py` needs `TELEGRAM_BOT_TOKEN` and `PAYONEER_PAYMENT_URL`
@@ -203,7 +203,7 @@ AUDIT_LAB_NAME: str = _get("AUDIT_LAB_NAME", "DevSolve Flow Inspector")
 AUDIT_REPORT_PREFIX: str = _get("AUDIT_REPORT_PREFIX", "DS")
 AUDIT_REPORT_YEAR: int = _get_int("AUDIT_REPORT_YEAR", 2026)
 OLLAMA_HOST: str = _get("OLLAMA_HOST", "http://127.0.0.1:11434")
-OLLAMA_MODEL: str = _get("OLLAMA_MODEL", "deepseek-r1:14b")
+OLLAMA_MODEL: str = _get("OLLAMA_MODEL", "qwen2.5:7b")
 
 # --- Enterprise contractor-application lane (Faz A) ------------------------
 # Global company partner/contractor channels, applied autonomously through the
@@ -264,9 +264,8 @@ PAYMENT_AMOUNT: int = _get_int("PAYMENT_AMOUNT", 5000)
 # Nirvana retainer: €5.000 EUR aylık. Payment gates stay numeric (PRICE_USD /
 # PAYMENT_AMOUNT == 5000); only the display currency changes here.
 PRICE_LABEL: str = _get("PRICE_LABEL", "€5.000")
-# Payoneer webhook: HMAC-SHA256 imza doğrulama sırrı. Sadece bu imzayla gelen
-# PAID sinyali pipeline'ı otomatik başlatır; imzasız/sahte POST reddedilir.
-PAYONEER_WEBHOOK_SECRET: str = _get("PAYONEER_WEBHOOK_SECRET", "")
+# Ödeme teyidi YALNIZCA patronun Telegram /onayla komutuyla yapılır.
+# Webhook dinlenmez; PAYONEER_WEBHOOK_SECRET kaldırıldı (kalıntı yasak).
 # Faz B: GitHub Actions-produced enterprise application-channel feed
 # (harvested/validated on GitHub; feed downloads still use Oracle network).
 FEED_ENTERPRISE_RAW_URL: str = _get(
@@ -370,11 +369,7 @@ DOCUMENSO_API_KEY: str = _get("DOCUMENSO_API_KEY")
 DOCUMENSO_TEMPLATE_ID: str = _get("DOCUMENSO_TEMPLATE_ID")
 DOCUMENSO_CREATE_PATH: str = _get("DOCUMENSO_CREATE_PATH", "/envelope/create")
 DOCUMENSO_DISTRIBUTE_PATH: str = _get("DOCUMENSO_DISTRIBUTE_PATH", "/envelope/distribute")
-# Formbricks onboarding (Rapor 4.3 adim 4)
-FORMBRICKS_URL: str = _get("FORMBRICKS_URL") or _get("FORMBRICKS_HOST_URL", "")
-FORMBRICKS_SURVEY_ID: str = (
-    _get("FORMBRICKS_SURVEY_ID") or _get("FORMBRICKS_ONBOARDING_SURVEY_ID", "")
-)
+# Formbricks KALDIRILDI (onboarding anketi yok — kalıntı yasak).
 # $0 zenginlestirme (Rapor 2.1): yerel SearXNG + Crawl4AI (docker agi/loopback)
 SEARXNG_URL: str = _get("SEARXNG_URL", "http://127.0.0.1:8080")
 CRAWL4AI_URL: str = _get("CRAWL4AI_URL", "http://127.0.0.1:11235")
@@ -824,13 +819,24 @@ def next_bot_username() -> str:
     kullanir (testlerde ve dagitima hazir ortamlarda zorunlu havuz icin).
     """
     global _BOT_POOL_CURSOR
+    # Dinamik havuz: PASSIVE (FLOOD_WAIT cezali) botlar link rotasyonuna GIRMEZ.
     with _pool_lock():
-        pool = list(_BOT_POOL_USERNAMES)
-        if pool:
-            name = pool[_BOT_POOL_CURSOR % len(pool)]
+        explicit = list(_BOT_POOL_USERNAMES)
+    # Dinamik havuz: PASSIVE (FLOOD_WAIT cezali) botlar link rotasyonuna GIRMEZ.
+    # Acik havuz varsa onu registry ile filtrele; yoksa registry'nin kayitli botlari
+    # (yoksa config'in birincil botu) rotasyona girer.
+    try:
+        import bot_registry as _br
+        live = _br.active_usernames(fallback=explicit) if explicit else _br.active_usernames()
+        if live:
+            name = live[_BOT_POOL_CURSOR % len(live)]
             _BOT_POOL_CURSOR += 1
             return name
-        if TELEGRAM_BOT_USERNAME:
+    except Exception:  # noqa: BLE001 — registry yoksa eski round-robin (fail-open)
+        pass
+    with _pool_lock():
+        pool = list(_BOT_POOL_USERNAMES)
+        if not pool and TELEGRAM_BOT_USERNAME:
             pool = [TELEGRAM_BOT_USERNAME]
         if not pool:
             return ""

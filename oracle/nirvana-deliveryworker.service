@@ -13,3 +13,14 @@ ExecStart=/opt/devsolve/.venv/bin/python -m workers.onboarding_worker
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=600
+# Kaynak koruma (4 OCPU / 24 GB): worker basina cgroup tavanlari.
+MemoryHigh=768M
+MemoryMax=1G
+CPUQuota=80%
+TasksMax=64
+# Hata halinde exponential backoff (systemd 254+: RestartSteps/RestartMaxDelaySec;
+# eski systemd'de RestartSec tabani uygulanir). Basari = oneshot cikis 0.
+Restart=on-failure
+RestartSec=20
+StartLimitIntervalSec=1800
+StartLimitBurst=5

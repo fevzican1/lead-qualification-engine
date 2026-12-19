@@ -1,6 +1,7 @@
 """Uretim stres testi: bellek sizintisi / kilitlenme / cokme taramasi (cevrimdisi)."""
 from __future__ import annotations
 import asyncio, gc, tracemalloc
+from pathlib import Path
 def test_no_memory_leak_in_adapters():
     from services.outreach_engine import qualifies
     from analytics.audit_generator import roi_projection
@@ -66,7 +67,7 @@ def test_form_idle_resets_when_counter_increases():
 
 def test_pipeline_stops_round_after_hard_kill():
     """Hard-kill sonrasi tur, olu bundle ile devam etmez (37 dk asili kalmanin sebebi)."""
-    src = open("pipeline.py", encoding="utf-8").read()
+    src = Path("pipeline.py").read_text(encoding="utf-8")
     assert 'if submitted.get("hard_timeout"):' in src
     assert src.index("_dispose_bundle(bundle)") < src.index(
         'if submitted.get("hard_timeout"):')

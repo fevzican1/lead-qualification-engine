@@ -49,6 +49,8 @@ markers = [
 ]
 filterwarnings = [
     "error",
+    # starlette TestClient httpx uyarisi (FastAPI TestClient httpx kullanir; davranis ayni)
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:UserWarning",
 ]
 # CI'de skip/skipif/pytest.skip() tamamen yasak: bypass yok.
 # Parametrelendirilmiş teste boş veri kümesi gelirse atlama yok — hata fırlatılır.

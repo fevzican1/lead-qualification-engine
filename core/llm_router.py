@@ -81,7 +81,8 @@ def _load_yaml() -> dict:
         p = os.path.join(_ROOT, "config.yaml")
         if not os.path.isfile(p):
             return {}
-        data = yaml.safe_load(open(p, encoding="utf-8")) or {}
+        with open(p, encoding="utf-8") as handle:
+            data = yaml.safe_load(handle) or {}
         return dict(data.get("models") or {}) if isinstance(data, dict) else {}
     except Exception:
         return {}

@@ -13,10 +13,16 @@ def build_pack(*, company: str = "", domain: str = "") -> dict[str, str]:
     - Hizmet seviyesi taahhüdü (SLA) timing/penalty detayları ile
     - €5.000 proforma fatura
     - Payoneer B2B escrow güvencesi metni
+    - Hukuki danışmanlık değildir beyanı (disclaimer)
     """
     who = company.strip() or domain.strip() or "Müşteri"
     price = retainer_label()
+    price_plain = "5.000 EUR"
     return {
+        "disclaimer": (
+            "Bu belge genel bir şablondur; hukuki danışmanlık değildir. "
+            "Nihai sözleşme kapsamı imza öncesi taraflarca teyit edilir.\n"
+        ),
         "nda": (
             f"Gizlilik Sözleşmesi (Pre-signed) — {who}\n"
             "Bu belge, form gönderiminde otomatik olarak hazırlanmış ve onaylanmış bir Gizlilik Sözleşmesi temsil eder.\n"
@@ -25,26 +31,30 @@ def build_pack(*, company: str = "", domain: str = "") -> dict[str, str]:
             "\n"
             "Pre-signed Gizlilik Sözleşmesi (NDA) — {who} için otomatik hazırlanmıştır.\n"
             "İlgili tarafların gizlilik yükümlülükleri bu sözleşme ile erfüllt edilmiş sayılır.\n"
+            "\n"
+            "Fikri Mülkiyet: Teslimat kapsamında üretilen rapor, şablon ve konfigürasyonlar müşteriye\n"
+            "lisanslanır; DevSolve metodolojisi ve iç araçları DevSolve mülkiyetinde kalır.\n"
+            "Bu belge genel bir şablondur ve hukuki danışmanlık değildir.\n"
         ),
         "sla": (
             f"Hizmet Seviyesi Taahhüdü (SLA) — {who}\n"
             f"1) Kapsam: Whitelabel ortaklık lisansı ve otomatize teslimat altyapısı.\n"
-            f"2) Kurulum süresi: Ödeme teyidi alınan {price} anda 24 saat içinde altyapı provisioning başlar.\n"
+            f"2) Kurulum süresi: Ödeme teyidi alınan {price} ({price_plain}) anda 24 saat içinde altyapı provisioning başlar.\n"
             f"3) Performans kriterleri: Weekly infrastructure sweep; herhangi bir SLA ihlali 48 saat içinde raporlanır.\n"
             f"4) Cezai şartlar: SLA şartları çerçevesinde Whitelabel altyapısı teslim edildiğinde Payoneer escrow onaylanır.\n"
             f"\n"
             f"SLA metni: Sistemin ne kadar sürede kurulacağını, performans kriterlerini ve hedeflenen çıktıların gerçekleşmemesi\n"
-            f"durumu geçerli olacak cezai şartları net bir şekilde belirler.\n"
+            f"durumunda geçerli olacak cezai şartları net bir şekilde belirler.\n"
         ),
         "proforma_invoice": (
             f"Proforma Fatura — {who}\n"
-            f"Tutar: {price} (tek seferlik Whitelabel ortaklık lisans bedeli)\n"
+            f"Tutar: {price_plain} ({price}) (tek seferlik Whitelabel ortaklık lisans bedeli)\n"
             f"Ödeme kanalı: Payoneer B2B Ödeme Güvenliği (escrow havuzu)\n"
             f"Garanti: Müşteriye sunulan 'Ödemeniz Payoneer güvenceli havuz hesabında tutulmakta, SLA şartları\n"
             f"çerçevesinde Whitelabel altyapısı teslim edildiğinde onaylanmaktadır' garantisi.\n"
             f"\n"
-            f"Fiyatlandırma süreçlerinde hiçbir sözlü bilgilendirme yapılmaz; doğrudan {price}\n"
-            f"resmi proforma fatura düzenlenir.\n"
+            f"Fiyatlandırma süreçlerinde hiçbir sözlü bilgilendirme yapılmaz; doğrudan {price_plain}\n"
+            f"resmi proforma fatura düzenlenir. Bu belge hukuki danışmanlık değildir.\n"
         ),
         "payoneer_escrow": (
             f"Payoneer B2B Ödeme Güvencesi — {who}\n"
@@ -61,7 +71,7 @@ def build_pack(*, company: str = "", domain: str = "") -> dict[str, str]:
 
 def pack_text(*, company: str = "", domain: str = "", email: str = "", name: str = "") -> str:
     pack = build_pack(company=company, domain=domain)
-    text = "\n\n".join([pack["nda"], pack["sla"], pack["proforma_invoice"], pack["payoneer_escrow"]])
+    text = "\n\n".join([pack["disclaimer"], pack["nda"], pack["sla"], pack["proforma_invoice"], pack["payoneer_escrow"]])
     # Rapor 2.2 / 4.3: Documenso v2 hazirsa gercek e-imza baglantisi eklenir.
     # Yapilandirilmamisken (veya hata halinde) metin aynen kalir — fail-open.
     link = ""

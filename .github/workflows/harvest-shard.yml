@@ -72,6 +72,8 @@ jobs:
           name: fleet-${{ inputs.source }}
           path: feeds/shards/${{ inputs.source }}-*.json
           if-no-files-found: error
+          # Kaynak/disk korumasi: artefakt 3 gun sonra otomatik silinir (500 MB tavan).
+          retention-days: 3
 
   commit:
     needs: harvest

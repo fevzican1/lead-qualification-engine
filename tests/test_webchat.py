@@ -275,8 +275,8 @@ def test_ws_route_accepts_and_greets(tmp_path, monkeypatch):
     (journal: "connection rejected (403 Forbidden)") — web kanali tamamen olur.
     Bu test gercek FastAPI rotasina WS Baglantisi acar (TestClient).
     """
-    pytest.importorskip("fastapi")
-    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient  # fastapi + httpx requirements.txt'te zorunlu
+    import httpx  # noqa: F401 — TestClient bagimliligi
     import webchat_server as server
 
     monkeypatch.setattr(core, "SESSIONS_PATH", tmp_path / "webchat_sessions.json")

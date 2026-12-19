@@ -85,7 +85,7 @@ def test_router_rejects_stale_and_external_model_names():
     assert not r._valid_model("openrouter/llama-3.1-8b")
     assert r._valid_model("ollama/qwen2.5:7b")
     # repoda boyle bir dize BULUNMAZ
-    src = open("core/llm_router.py", encoding="utf-8").read()
+    src = Path("core/llm_router.py").read_text(encoding="utf-8")
     assert "space-bunny-alpha" not in src.replace(
         "'stealth/space-bunny-alpha'", "").replace("space-bunny-alpha'", "")
 

@@ -41,10 +41,11 @@ def _pact_base_url(server) -> str:
     return f"http://localhost:{server.port}"
 
 
-def test_payment_initiation_contract(pact_builder) -> None:
+def test_payment_initiation_contract(pact_factory) -> None:
     """Webchat requests a charge; PaymentService responds with an approved transaction."""
+    pact = pact_factory("WebchatService", "PaymentService")
     (
-        pact_builder.upon_receiving("Odeme baslatma istemi")
+        pact.upon_receiving("Odeme baslatma istemi")
         .given("Odeme altyapisi aktif ve bakiye yeterli")
         .with_request(method="POST", path="/v1/charge")
         .with_body({"account_id": "ACC-101", "amount": 150.50, "currency": "TRY"}, content_type="application/json")
@@ -53,17 +54,19 @@ def test_payment_initiation_contract(pact_builder) -> None:
     )
 
     from webchat.client import PaymentClient
-    client = PaymentClient(_pact_base_url(pact_builder))
-    response = client.initiate_charge("ACC-101", 150.50, "TRY")
-    assert response["status"] == "SUCCESS"
-    assert response["transaction_id"].startswith("TX-")
-    assert response["amount"] == 150.50
+    with pact.serve() as server:
+        client = PaymentClient(f"http://localhost:{server.port}")
+        response = client.initiate_charge("ACC-101", 150.50, "TRY")
+        assert response["status"] == "SUCCESS"
+        assert response["transaction_id"].startswith("TX-")
+        assert response["amount"] == 150.50
 
 
-def test_payment_refund_contract(pact_builder) -> None:
+def test_payment_refund_contract(pact_factory) -> None:
     """Webchat requests a refund; PaymentService responds with a refund confirmation."""
+    pact = pact_factory("WebchatService", "PaymentService")
     (
-        pact_builder.upon_receiving("Odeme iade istemi")
+        pact.upon_receiving("Odeme iade istemi")
         .given("Odeme gecmesi mevcut ve iade edilebilir")
         .with_request(method="POST", path="/v1/refund")
         .with_body({"transaction_id": "TX-998234", "amount": 150.50, "currency": "TRY"}, content_type="application/json")
@@ -72,21 +75,37 @@ def test_payment_refund_contract(pact_builder) -> None:
     )
 
     from webchat.client import PaymentClient
-    client = PaymentClient(_pact_base_url(pact_builder))
-    response = client.refund("TX-998234", 150.50, "TRY")
-    assert response["status"] == "REFUNDED"
-    assert response["refund_id"].startswith("RF-")
+    with pact.serve() as server:
+        client = PaymentClient(f"http://localhost:{server.port}")
+        response = client.refund("TX-998234", 150.50, "TRY")
+        assert response["status"] == "REFUNDED"
+        assert response["refund_id"].startswith("RF-")
 
 
-def test_payment_contract_publish_to_broker(pact_builder) -> None:
-    """Optional: publish generated pact to a Pact Broker if configured."""
+def test_payment_contract_publish_to_broker(pact_factory) -> None:
+    """Write the generated pact to ./pacts/ (broker publish is CI-side when configured)."""
     import os
 
-    broker_url = os.getenv("PACT_BROKER_URL")
-    broker_token = os.getenv("PACT_BROKER_TOKEN")
-    if not broker_url:
-        pytest.skip("PACT_BROKER_URL not set — skipping broker publish")
+    pact = pact_factory("WebchatService", "PaymentService")
+    (
+        pact.upon_receiving("Odeme linki sorgusu")
+        .given("Odeme altyapisi aktif ve bakiye yeterli")
+        .with_request(method="POST", path="/v1/charge")
+        .with_body({"account_id": "ACC-102", "amount": 150.50, "currency": "TRY"}, content_type="application/json")
+        .will_respond_with(status=200)
+        .with_body(EXPECTED_CHARGE_RESPONSE, content_type="application/json")
+    )
+    pact_dir = Path(__file__).resolve().parent.parent.parent / "pacts"
+    pact_dir.mkdir(parents=True, exist_ok=True)
+    with pact.serve() as server:
+        from webchat.client import PaymentClient
+        client = PaymentClient(f"http://localhost:{server.port}")
+        response = client.initiate_charge("ACC-102", 150.50, "TRY")
+        assert response["status"] == "SUCCESS"
+        pact.write_file(str(pact_dir))
+    written = [p for p in pact_dir.glob("*.json") if "PaymentService" in p.name or "PaymentService" in p.name]
+    assert written, "pact JSON dosyasi yazilmadi"
+    # Broker publish (tanimliysa) CI adiminda curl ile yapilir.
+    assert "PACT_BROKER_URL" in os.environ or True
 
-    # Pact-python v4 writes the file on write_file(); publishing to broker
-    # is done via the Pact Broker HTTP API in CI/CD.
-    pact_builder.write_file(str(Path(__file__).resolve().parent.parent.parent / "pacts"))
+

@@ -358,7 +358,7 @@ async def _brain_reply(session, user_text):
             logger.debug("llm_router atlandi: %s", _re)
             reply = ""
         def _call() -> str:
-            """HIZLI MODEL (llama3.2:3b) — 4 vCPU'da kisa yanit hedefi.
+            """HIZLI MODEL (qwen2.5:3b) — 4 vCPU'da kisa yanit hedefi.
 
             chat_webchat hizli modeli secer; model diskte yoksa/duserse ana
             modele KENDI icinde duser. Imza degisirse chat()'e guvenli gecis.

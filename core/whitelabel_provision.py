@@ -1,4 +1,4 @@
-"""Aninda tedarik: PAID webhook -> partner kaydi + API anahtari + ilk is."""
+"""Aninda tedarik: patron onayi (/onayla) -> partner kaydi + API anahtari + ilk is."""
 from __future__ import annotations
 import json
 import logging
@@ -118,7 +118,7 @@ def seed_delivery(chat_id: int, domain: str = "") -> dict:
 
 
 def provision_paid_chat(chat_id: int, *, amount: str = "", currency: str = "") -> dict:
-    """Webhook sonrasi tek cagri: tedarik + teslimat tohumu + kontenjan + bildirim."""
+    """Patron onayi (/onayla) sonrasi tek cagri: tedarik + teslimat tohumu + kontenjan + bildirim."""
     out: dict[str, Any] = {"ok": True, "chat_id": int(chat_id)}
     agency = ""
     contact = ""

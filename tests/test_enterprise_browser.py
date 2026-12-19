@@ -22,7 +22,9 @@ def page():
         if not Path(pw.chromium.executable_path).exists():
             edge = Path("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")
             if not edge.exists():
-                pytest.skip("Chromium/Edge is not installed")
+                raise RuntimeError(
+                    "Chromium/Edge yok: 'python -m playwright install chromium' calistirin"
+                )
             options["executable_path"] = str(edge)
         browser = pw.chromium.launch(**options)
         page = browser.new_page()

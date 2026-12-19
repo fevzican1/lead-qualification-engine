@@ -1,5 +1,5 @@
 """
-Local Ollama client (default: deepseek-r1:14b). No cloud API key, no per-token bill.
+Local Ollama client (default: qwen2.5:7b). No cloud API key, no per-token bill.
 
 Talks to http://127.0.0.1:11434 — start the Ollama app or `ollama serve`.
 """

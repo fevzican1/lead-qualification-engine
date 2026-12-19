@@ -6,7 +6,9 @@ import config
 
 
 @pytest.fixture(autouse=True)
-def _reset_pool():
+def _reset_pool(tmp_path, monkeypatch):
+    import bot_registry
+    monkeypatch.setattr(bot_registry, "STATE_PATH", tmp_path / "bot_registry.json")
     """Havuz state'i testler arası sızmasın (rotation mevcut form testlerini bozar)."""
     config.set_bot_pool([])
     yield

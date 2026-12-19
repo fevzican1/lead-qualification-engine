@@ -9,6 +9,16 @@ UNIT_SRC="$(cd "$(dirname "$0")" && pwd)"
 echo "[1/6] Uygulama dizini: $APP_DIR (tar/scp tabanlı deployment — git deposu değildir)"
 cd "$APP_DIR"
 
+echo "[1.5/6] Python venv (taze VM icin zorunlu; varsa dokunulmaz)"
+if [ ! -x "$APP_DIR/.venv/bin/python" ]; then
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update -y >/dev/null 2>&1 || true
+    apt-get install -y python3-venv python3-pip >/dev/null 2>&1 || true
+  fi
+  python3 -m venv "$APP_DIR/.venv"
+  echo "venv olusturuldu: $APP_DIR/.venv"
+fi
+
 echo "[2/6] Python bağımlılıkları (yalnız ücretsiz paketler)"
 "$APP_DIR/.venv/bin/pip" install -q -r requirements.txt
 
@@ -35,13 +45,13 @@ if [ -n "${PAYONEER_LINK:-}" ]; then
   safe="${PAYONEER_LINK//&/\\&}"
   touch "$APP_DIR/.env"
   if grep -q '^PAYONEER_PAYMENT_URL=' "$APP_DIR/.env"; then
-    sed -i "s|^PAYONEER_PAYMENT_URL=.*|PAYONEER_PAYMENT_URL=${safe}\vert{}" "$APP_DIR/.env"
+    sed -i "s|^PAYONEER_PAYMENT_URL=.*|PAYONEER_PAYMENT_URL=${safe}|" "$APP_DIR/.env"
   else
     printf 'PAYONEER_PAYMENT_URL=%s\n' "${PAYONEER_LINK}" >> "$APP_DIR/.env"
   fi
-  grep -q '^PAYMENT_CURRENCY=' "$APP_DIR/.env" \vert{}\vert{} printf 'PAYMENT_CURRENCY=EUR\n' >> "$APP_DIR/.env"
+  grep -q '^PAYMENT_CURRENCY=' "$APP_DIR/.env" || printf 'PAYMENT_CURRENCY=EUR\n' >> "$APP_DIR/.env"
   # Tutar 5000 EUR: hem yeni kurulumda yazılır hem mevcut .env güncellenir (sed).
-  grep -q '^PAYMENT_AMOUNT=' "$APP_DIR/.env" && sed -i 's|^PAYMENT_AMOUNT=.*|PAYMENT_AMOUNT=5000|' "$APP_DIR/.env" \vert{}\vert{} printf 'PAYMENT_AMOUNT=5000\n' >> "$APP_DIR/.env"
+  grep -q '^PAYMENT_AMOUNT=' "$APP_DIR/.env" && sed -i 's|^PAYMENT_AMOUNT=.*|PAYMENT_AMOUNT=5000|' "$APP_DIR/.env" || printf 'PAYMENT_AMOUNT=5000\n' >> "$APP_DIR/.env"
   echo "PAYONEER_PAYMENT_URL güncellendi."
 else
   echo "PAYONEER_LINK verilmedi — .env'deki mevcut link korunuyor."
@@ -78,18 +88,15 @@ print("OK — workers.delivery_pipeline + workers.onboarding_worker bagli")
 PY
 
 echo "[5/6] systemd unit + timer kurulumu"
-for f in nirvana-watchdog.service nirvana-watchdog.timer nirvana-supervisor.service nirvana-supervisor.timer nirvana-anti-idle.service nirvana-anti-idle.timer nirvana-delivery.service nirvana-delivery.timer nirvana-deliveryworker.service nirvana-deliveryworker.timer nirvana-linkedin.service nirvana-linkedin.timer nirvana-captcha.service nirvana-captcha.timer nirvana-dispatch.service nirvana-dispatch.timer nirvana-salesbot.service nirvana-pipeline.service nirvana-fuel.service nirvana-fuel.timer nirvana-jobwatch.service nirvana-jobwatch.timer nirvana-sentinel.service nirvana-sentinel.timer nirvana-quality.service nirvana-quality.timer nirvana-autopilot.service; do
+for f in nirvana-watchdog.service nirvana-watchdog.timer nirvana-supervisor.service nirvana-supervisor.timer nirvana-delivery.service nirvana-delivery.timer nirvana-deliveryworker.service nirvana-deliveryworker.timer nirvana-linkedin.service nirvana-linkedin.timer nirvana-captcha.service nirvana-captcha.timer nirvana-dispatch.service nirvana-dispatch.timer nirvana-proxy-refresh.service nirvana-proxy-refresh.timer nirvana-salesbot.service nirvana-pipeline.service nirvana-fuel.service nirvana-fuel.timer nirvana-jobwatch.service nirvana-jobwatch.timer nirvana-sentinel.service nirvana-sentinel.timer nirvana-quality.service nirvana-quality.timer nirvana-autopilot.service; do
   # 217/USER kok nedeni: /etc'deki ESKI unit'te 'User=devsolve' kalmissa ve
   # VM'de o kullanici yoksa timer hic calismaz. install dosyayi ezer.
   install -m 644 "$UNIT_SRC/$f" /etc/systemd/system/
 done
-# Eski kurulumdan kalmışsa idleguard servis ve timer'ını temizle
-systemctl disable --now nirvana-idleguard.timer nirvana-idleguard.service 2>/dev/null || true
-rm -f /etc/systemd/system/nirvana-idleguard.timer /etc/systemd/system/nirvana-idleguard.service
 systemctl daemon-reload
 # Eski icerikle damgalanmis failed durumu yeni icerikle de 'failed' gorunebilir;
 # timer'lari temiz baslat (satis hatti bu sira durmaz: salesbot/pipeline ayri).
-for u in nirvana-watchdog nirvana-anti-idle nirvana-delivery nirvana-deliveryworker nirvana-linkedin nirvana-captcha nirvana-dispatch nirvana-fuel nirvana-jobwatch nirvana-sentinel nirvana-quality; do
+for u in nirvana-watchdog nirvana-delivery nirvana-deliveryworker nirvana-linkedin nirvana-captcha nirvana-dispatch nirvana-fuel nirvana-jobwatch nirvana-sentinel nirvana-quality; do
   systemctl reset-failed "$u.service" 2>/dev/null || true
 done
 systemctl daemon-reload
@@ -121,4 +128,42 @@ echo "[6/6] Modülleri canlıya alma (KESİNTİSİZ devir: yeni hat önce başla
 # göndermiyor ve günlük kota 0'da kalıyordu (canlı arıza 2026-09: gün boyu
 # 0 form, kuyruk 2500).
 systemctl enable nirvana-pipeline.service 2>/dev/null || true
-systemctl reset-
+systemctl reset-failed nirvana-pipeline.service 2>/dev/null || true
+systemctl restart nirvana-pipeline.service
+# 2) MUSTERI HATTI: webchat (Type=notify + WatchdogSec) + nginx reverse proxy
+if [ -f "$APP_DIR/oracle/deploy_webchat.sh" ]; then
+  bash "$APP_DIR/oracle/deploy_webchat.sh" || echo "::uyari::webchat deploy adimi tamamlanamadi - pipeline/salesbot etkilenmedi"
+fi
+# 3) Telegram sales bot (admin/operator + webchat yonlendirme)
+systemctl enable nirvana-salesbot.service 2>/dev/null || true
+systemctl restart nirvana-salesbot.service 2>/dev/null || true
+# 4) Timer'lar (emniyet agi) + proxy havuzu yenileme
+for t in nirvana-watchdog.timer nirvana-supervisor.timer nirvana-delivery.timer \
+         nirvana-deliveryworker.timer nirvana-linkedin.timer nirvana-captcha.timer \
+         nirvana-dispatch.timer nirvana-fuel.timer nirvana-proxy-refresh.timer \
+         nirvana-jobwatch.timer nirvana-sentinel.timer nirvana-quality.timer; do
+  systemctl enable --now "$t" 2>/dev/null || true
+done
+# 5) tmux otopilot: sentinel + quality_audit 7/24 aktif dongu
+if ! command -v tmux >/dev/null 2>&1; then
+  apt-get update -y >/dev/null 2>&1 || true
+  apt-get install -y tmux >/dev/null 2>&1 || true
+fi
+if command -v tmux >/dev/null 2>&1; then
+  systemctl enable nirvana-autopilot.service 2>/dev/null || true
+  systemctl restart nirvana-autopilot.service 2>/dev/null || true
+  bash "$APP_DIR/oracle/tmux_autopilot.sh" up 2>/dev/null || true
+else
+  echo "::uyari::tmux yuklenemedi - sentinel/quality timer'lari emniyet agi olarak calisir"
+fi
+# 6) Ingest API + feed-sync servisleri (varsa unit)
+for u in devsolve-ingest.service devsolve-feed-sync.service devsolve-feed-sync.timer; do
+  if [ -f "$APP_DIR/scripts/$u" ]; then
+    install -m 644 "$APP_DIR/scripts/$u" "/etc/systemd/system/$u"
+  fi
+done
+systemctl daemon-reload
+systemctl enable --now devsolve-ingest.service 2>/dev/null || true
+systemctl enable --now devsolve-feed-sync.timer 2>/dev/null || true
+echo "[6/6] CANLI: pipeline=$(systemctl is-active nirvana-pipeline.service 2>/dev/null || true) webchat=$(systemctl is-active nirvana-webchat.service 2>/dev/null || true) salesbot=$(systemctl is-active nirvana-salesbot.service 2>/dev/null || true) autopilot=$(systemctl is-active nirvana-autopilot.service 2>/dev/null || true)"
+echo "NIRVANA ORACLE INSTALL OK"

@@ -643,6 +643,7 @@ def test_ssc_find_report_url_from_state(isolated_state):
 def test_bot_self_serve_close_sends_link_without_reply(isolated_state, monkeypatch):
     import telegram_sales_bot as bot
     import telegram_sessions
+    monkeypatch.setattr(config, "WEBCHAT_PUBLIC_URL", "")  # Telegram ici kapanis (webchat kapali dal)
     monkeypatch.setattr(telegram_sessions, "PATH", isolated_state / "sessions.json")
     monkeypatch.setattr(config, "PAYONEER_PAYMENT_URL", "https://link.payoneer.com/live-5000eur")
     monkeypatch.setattr(bot, "_is_owner", lambda cid: False)
@@ -664,6 +665,7 @@ def test_bot_self_serve_close_sends_link_without_reply(isolated_state, monkeypat
 def test_bot_terms_question_gets_pack_not_link(isolated_state, monkeypatch):
     import telegram_sales_bot as bot
     import telegram_sessions
+    monkeypatch.setattr(config, "WEBCHAT_PUBLIC_URL", "")  # Telegram ici kapanis (webchat kapali dal)
     monkeypatch.setattr(telegram_sessions, "PATH", isolated_state / "sessions.json")
     monkeypatch.setattr(config, "PAYONEER_PAYMENT_URL", "https://link.payoneer.com/live-5000eur")
     monkeypatch.setattr(bot, "_is_owner", lambda cid: False)
@@ -801,6 +803,8 @@ def test_dual_delivery_no_smtp_is_safe_noop(isolated_state, monkeypatch):
 def test_queue_fuel_refill_flag_and_widen(isolated_state, monkeypatch):
     from nirvana import queue_fuel_guard as qfg
     monkeypatch.setattr(config, "ROOT", isolated_state)
+    for key in ("GITHUB_TOKEN", "GITHUB_OWNER", "GITHUB_REPO", "GITHUB_REPOSITORY"):
+        monkeypatch.delenv(key, raising=False)
     depth = qfg.queue_depth()
     assert depth["total"] == 0
     check = qfg.check_refill_needed()

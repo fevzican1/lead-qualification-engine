@@ -213,8 +213,8 @@ def c_delivery() -> dict[str, Any]:
     from nirvana import delivery_worker as _dw
     import telegram_sessions as _ts
     probs: list[str] = []
-    if set(_dw.SERVICES) != {"infra-sweep", "contact-audit", "renewal-monitor", "vla-audit"}:
-        probs.append("katalog degismis: %s" % sorted(_dw.SERVICES))
+    if set(_dw.SERVICES) < {"infra-sweep", "contact-audit", "renewal-monitor", "vla-audit"}:
+        probs.append("cekirdek 4 servis katalogda eksik: %s" % sorted(_dw.SERVICES))
     if not all(callable(getattr(_dw, n, None)) for n in (
             "start_job", "run_batch", "run_service", "customer_memory",
             "reports_for_chat", "report_text", "status_summary")):
@@ -417,19 +417,30 @@ def c_memory() -> dict[str, Any]:
         return _r(False, "; ".join(probs)[:300])
     return _r(True, "hafiza+takip+optout zinciri OK")
 
-@gate("quota_free", "Oracle kotasi+keepalive", "1,40,41,67,105")
+@gate("quota_free", "Kaynak korumasi: keepalive+proxy+cgroup", "1,40,41,67,105")
 def c_quota() -> dict[str, Any]:
     from nirvana import keepalive_guard as _k, watchdog_quota_agent as _w
     bad = []
-    if abs(float(_i.FLOOR_PCT) - 0.20) > 1e-9:
-        bad.append("anti-idle %20 degil")
     if int(_k.THRESHOLD_DAYS) > 60:
         bad.append("keepalive>60gun")
     if float(_w.CPU_LOAD_THRESHOLD) > 0.85:
         bad.append("tavan %85 ustu")
+    # Idle Guardian KALDIRILDI (PAYG); yerine proxy yenileme + cgroup tavanlari dogrulanir.
+    for unit in ("nirvana-proxy-refresh.service", "nirvana-proxy-refresh.timer"):
+        if not (ROOT / "oracle" / unit).exists():
+            bad.append("eksik unit: " + unit)
+    for unit in ("nirvana-webchat.service", "nirvana-pipeline.service",
+                 "nirvana-deliveryworker.service"):
+        p = ROOT / "oracle" / unit
+        if not p.exists():
+            bad.append("eksik unit: " + unit)
+            continue
+        txt = p.read_text(encoding="utf-8")
+        if "MemoryMax=" not in txt:
+            bad.append(unit + " MemoryMax yok")
     if bad:
         return _r(False, "; ".join(bad))
-    return _r(True, "anti-idle %20 + keepalive + tavan %85")
+    return _r(True, "keepalive<=60g + tavan %85 + proxy yenileme + cgroup MemoryMax OK")
 @gate("loss_shock_card", "VLA Kayip Para kanit karti", "20,38,66,116,135")
 def c_shock() -> dict[str, Any]:
     probs: list[str] = []

@@ -186,7 +186,7 @@ nirvana:
       heavy: true
     financial_shock_card:
       host: github
-      letter: AX2
+      letter: AM
       schedule: "22 6 * * *"
       entrypoint: "python -m nirvana.runner financial_shock_card"
       description: "AX-2 Anlik VLA 'Kayip Para' kanit karti: olculmus tanidan gunluk/15 gunluk parasal kaybi hesaplar, vurus cumlesi uretir. Kaynak yoksa kart uretilmez (uydurma yasagi)."
@@ -280,13 +280,6 @@ nirvana:
       schedule: "0 6 * * *"
       entrypoint: "python -m nirvana.runner keepalive_guard"
       description: "GitHub Actions 60-gun pasiflesme kapisi: son depo etkinligini olcup pencere (20-40 gun) dolunca contents API ile mikro commit uretir. Token yoksa dry-run. $0."
-      heavy: false
-    anti_idle_guardian:
-      host: oracle
-      letter: AO
-      schedule: "*/3 * * * *"
-      entrypoint: "python -m nirvana.runner anti_idle_guardian"
-      description: "OCI Always-Free ikincil idle korumasi: 3 dk'da bir Nice=19 coklu CPU burst + ag keepalive; idle_guard'i donuklestirerek sunucu silinmesini engeller."
       heavy: false
     local_fuel:
       host: oracle

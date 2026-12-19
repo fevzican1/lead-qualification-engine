@@ -39,7 +39,6 @@ from nirvana.subscription_lifecycle import (
     EXPIRY_WARNING_1D,
 )
 from nirvana.vla_delivery import deliver_vla, margin_shield_check
-from nirvana.payoneer_webhook import process_webhook
 from nirvana.inbound_magnet import (
     enqueue_verified_candidate,
     dispatch_top_100_batch,
@@ -72,7 +71,6 @@ def _reset_all_state() -> None:
         "b2b_pipeline_state.json",
         "daily_quota.json",
         "evidence_snapshots.json",
-        "payoneer_webhooks.json",
         "tenant_stages.json",
         "subscriptions.json",
         "vla_deliveries.json",
@@ -276,10 +274,10 @@ def test_e2e_06_payoneer_link_and_gate():
 
 
 # ===========================================================================
-# E2E-07: Webhook + Telegram + Takip
+# E2E-07: Patron Ödeme Teyidi + Telegram + Takip
 # ===========================================================================
 def test_e2e_07_webhook_telegram_followup():
-    """Ödenmemiş linkte T+15dk takibini, ardından imzalı webhook POST'unu simüle et."""
+    """Ödenmemiş linkte T+15dk takibini, ardından patron onaylı ödeme teyidini doğrula."""
     _reset_all_state()
     tid = "tenant_e2e_07"
 
@@ -291,20 +289,22 @@ def test_e2e_07_webhook_telegram_followup():
     sm.stage5_checkout(tid, "https://link.payoneer.com/pay/test-007")
 
     payload = {"amount": 5000, "currency": "EUR", "status": "ended", "reference": f"ref-{tid}"}
-    secret = os.getenv("TENANT_STAGE_HMAC_SECRET", "dev-default-secret-change-in-production")
-    sig = _make_hmac_signature(secret, payload)
 
-    r6 = sm.stage6_payment_verified(tid, payload, sig)
+    # Webhook YOK: ödeme patron teyidiyle (Telegram /onayla akışı) kaydedilir.
+    r6 = sm.stage6_payment_verified(tid, payload, f"patron-onay-{tid}")
     assert r6["ok"] is True
     assert r6["payment_confirmed"] is True
+    assert r6["patron_approval_pending"] is True
 
     tg_result = notify_payment_confirmed(tid, payload["reference"], "JOB-007")
     assert "ok" in tg_result or "reason" in tg_result
 
     rec = sm.get_state(tid)
-    assert rec["current_stage"] == Stage.STAGE_7_VLA_DELIVERY.value
+    # Patron /onayla demeden Stage 7'ye geçilmez.
+    assert rec["current_stage"] == Stage.STAGE_6_PAYMENT_VERIFIED.value
+    assert rec["patron_approval_pending"] is True
 
-    print("E2E-07 PASS: Webhook + Telegram + Takip")
+    print("E2E-07 PASS: Patron Ödeme Teyidi + Telegram + Takip")
 
 
 # ===========================================================================
@@ -323,9 +323,9 @@ def test_e2e_08_vla_delivery_and_margin_shield():
     sm.stage5_checkout(tid, "https://link.payoneer.com/pay/test-008")
 
     payload = {"amount": 5000, "currency": "EUR", "status": "ended", "reference": f"ref-{tid}"}
-    secret = os.getenv("TENANT_STAGE_HMAC_SECRET", "dev-default-secret-change-in-production")
-    sig = _make_hmac_signature(secret, payload)
-    sm.stage6_payment_verified(tid, payload, sig)
+    sm.stage6_payment_verified(tid, payload, f"patron-onay-{tid}")
+    # Patron /onayla = Stage 6 -> Stage 7 (otonom OLMAYAN tek adim)
+    assert sm.patron_approve_delivery(tid)["ok"] is True
 
     r7 = sm.stage7_vla_delivery(tid, "x.com", {"dom_ms": 4500, "slow_count": 5, "bad_count": 3})
     assert r7["ok"] is True
@@ -432,7 +432,7 @@ def test_e2e_10_customer_memory_and_reorder():
 # ===========================================================================
 def test_e2e_11_security_robots_and_tokenless_scan():
     """robots.txt tüm botları engeller; /diagnostic /demo /webchat
-    tokensiz istekler 403, imzasız /webhook/payoneer istekleri 401 döner."""
+    tokensiz istekler 403 döner; kaldırılan /webhook/payoneer yolu yoktur."""
     _reset_all_state()
 
     # 1. robots.txt: tüm arama/AI botları engellenmeli (Oracle kaynak koruması)
@@ -456,9 +456,11 @@ def test_e2e_11_security_robots_and_tokenless_scan():
             resp = await client.get("/webchat?t=invalid-token")
             assert resp.status_code == 403, f"geçersiz webchat token 403 olmali, {resp.status_code} alindi"
 
-            # 4. İmzasız Payoneer webhook -> 401
+            # 4. Payoneer webhook KALDIRILDI: yol yok. (tenant middleware → 403 ya da router → 404)
             resp = await client.post("/webhook/payoneer", json={"amount": 5000, "currency": "EUR", "status": "ended"})
-            assert resp.status_code == 401, f"imzasıs webhook 401 olmali, {resp.status_code} alindi"
+            assert resp.status_code in (403, 404), f"kaldirilan webhook erisilebilir: {resp.status_code}"
+            routes = {getattr(r, "path", "") for r in webchat_app.routes}
+            assert "/webhook/payoneer" not in routes, "kaldirilan webhook rotasi hala kayitli"
 
     asyncio.run(_run_security_checks())
 

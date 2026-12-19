@@ -29,10 +29,11 @@ def _pact_base_url(server) -> str:
     return f"http://localhost:{server.port}"
 
 
-def test_webchat_session_contract(pact_builder) -> None:
+def test_webchat_session_contract(pact_factory) -> None:
     """DeliveryWorker queries Webchat for session state before assigning a job."""
+    pact = pact_factory("DeliveryWorker", "WebchatService")
     (
-        pact_builder.upon_receiving("Oturum durumu sorgusu")
+        pact.upon_receiving("Oturum durumu sorgusu")
         .given("Webchat oturumu aktif ve musteri beklemede")
         .with_request(method="GET", path="/api/session/sess-7f3a9c1e")
         .will_respond_with(status=200)
@@ -40,10 +41,11 @@ def test_webchat_session_contract(pact_builder) -> None:
     )
 
     from webchat.client import PaymentClient
-    client = PaymentClient(_pact_base_url(pact_builder))
-    session = client.get_session("sess-7f3a9c1e")
-    assert session["status"] == "active"
-    assert session["sid"].startswith("sess-")
+    with pact.serve() as server:
+        client = PaymentClient(f"http://localhost:{server.port}")
+        session = client.get_session("sess-7f3a9c1e")
+        assert session["status"] == "active"
+        assert session["sid"].startswith("sess-")
 
 
 __all__ = ["test_webchat_session_contract"]
