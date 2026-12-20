@@ -309,6 +309,10 @@ class B2BOrchestrator:
         4. delivery_worker'da iş kuyruğuna alınır — sonrası tamamen otonom.
         """
         tenant_state = self._state.get("tenants", {}).get(tenant_id, {})
+        # Singleton in-memory state bayat olabilir (webchat ayri surecten
+        # state yazan prepare/test islemleri): onay oncesi diski tazele.
+        self._state = _load_pipeline_state()
+        tenant_state = self._state.get("tenants", {}).get(tenant_id, {})
         if not tenant_state.get("payment_confirmed"):
             return {
                 "ok": False,

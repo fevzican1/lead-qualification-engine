@@ -156,6 +156,10 @@ class TenantStageMachine:
     # helpers
     # ------------------------------------------------------------------ #
     def _get(self, tenant_id: str) -> TenantStageRecord:
+        # Diski her erisimde tazele: webchat servisi ve test/prepare ayri surecler
+        # oldugu icin in-memory state bayat olabiliyordu (ornegin stage6
+        # payment_verified sonrasi patron onayi "no_pending_approval" donuyordu).
+        self._load()
         if tenant_id not in self._records:
             self._records[tenant_id] = TenantStageRecord(tenant_id=tenant_id)
             self._save()

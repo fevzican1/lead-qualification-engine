@@ -189,6 +189,20 @@ def _consume(jti: str, payload: dict[str, Any], source: str) -> tuple[bool, str]
     return True, "consumed"
 
 
+def _release(jti: str) -> None:
+    """Basarisiz aksiyon durumunda tek-kullanimlik jti'yi geri birak (retry'e izin)."""
+    jti_s = str(jti or "")
+    if not jti_s:
+        return
+    with _LOCK:
+        data = _load()
+        used = data.get("used_jti") or {}
+        if jti_s in used:
+            used.pop(jti_s, None)
+            data["used_jti"] = used
+            _save(data)
+
+
 def _base_url() -> str:
     """Onay linki tabani: canli HTTPS tunel URL'si (public_url.txt) varsa o,
     yoksa config.PUBLIC_BASE_URL. Boylece OCI 80/443 kapali olsa da link tiklanir."""
@@ -424,8 +438,10 @@ def _apply_action(payload: dict[str, Any], *, source: str) -> dict[str, Any]:
                 return out
             _ts.mark_refund(int(chat))
             try:
-                from nirvana.b2b_orchestrator import orchestrator
+                from nirvana.b2b_orchestrator import orchestrator, _load_pipeline_state
                 orch = orchestrator()
+                # Bayat in-memory state'i tazele (refund mutasyonu oncesi).
+                orch._state = _load_pipeline_state()
                 tstate = orch._state.setdefault("tenants", {}).setdefault(tenant, {})
                 tstate["delivery_approved"] = False
                 tstate["refunded"] = True
@@ -499,6 +515,11 @@ def execute_owner_action(
         return {"ok": False, "reason": why, "stage": "consume",
                 "tenant_id": payload.get("t"), "action": payload.get("a")}
     out = _apply_action(payload, source=source)
+    if not out.get("ok"):
+        # Aksiyon basarisizsa jti'yi geri birak: kullanici ayni imzali linki
+        # tekrar tiklayarak yeniden deneyebilsin (basarili onayda kalici tuketim).
+        _release(str(payload.get("jti") or ""))
+        return out
     _record_action(out, payload)
     _send_action_confirmation(out)
     return out
