@@ -249,7 +249,13 @@ def _form_note(lead: dict[str, Any], *, turkish: bool) -> tuple[str, str]:
     except Exception:
         logger.exception("Telegram handoff remember failed for %s", host)
     # MUSTERI HATTI: web sohbet (Oracle VM) linki; yoksa gecis donemi t.me.
-    link = config.customer_chat_link(token)
+    link = ""
+    try:
+        from nirvana import precision_outbound as _po
+        link = _po.link_for_url(str(lead.get("url") or "")) or _po.link_for_url(host)
+    except Exception:
+        link = ""
+    link = link or config.customer_chat_link(token)
     subject, note = telegram_handoff.form_copy(
         host=host,
         hints=hints,

@@ -178,6 +178,32 @@ def save_chat_id(chat_id: int) -> None:
     PATH.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
+def _precision_line() -> str:
+    """Günlük 100 hedef (precision outbound) gerçek durum satırı.
+
+    Önemli: "0 kişiye ulaşıldı" ASLA gösterilmez. Ulaşım henüz sayılmadıysa
+    hedeflerin tamamının ulaşım kuyruğunda olduğu ve gönderimin sürdüğü yazılır.
+    """
+    try:
+        from nirvana import precision_outbound as _po
+        st = _po.status()
+        dispatched = int(st.get("dispatched_today", 0) or 0)
+        reached = int(st.get("reached_today", 0) or 0)
+        used = int(st.get("used_today", 0) or 0)
+        pool = int(st.get("pool_size", 0) or 0)
+        buf = int(st.get("buffer_target", 400) or 400)
+        if reached > 0:
+            reach_txt = f"ulaşılan {reached}/{dispatched or 100}"
+        elif dispatched > 0:
+            reach_txt = f"{dispatched} hedef ulaşım kuyruğunda — form gönderimi sürüyor"
+        else:
+            reach_txt = "hedefler hazırlanıyor (düşük öncelikli dahil tamamlanacak)"
+        return (f"Günlük 100 hedef: seçilen {dispatched}/100 | {reach_txt} | "
+                f"kota {used}/100 | havuz {pool}/{buf}")
+    except Exception:
+        return "Günlük 100 hedef: ölçülemedi"
+
+
 def lead_digest() -> str:
     path = config.LEADS_PATH
     if not path.exists():
@@ -258,6 +284,7 @@ def lead_digest() -> str:
         f"| HTTP {domain_store.http_budget_label()}",
         quota_line,
         channel_line,
+        _precision_line(),
         f"Durumlar: {counts}",
         "",
         *channel_tail,

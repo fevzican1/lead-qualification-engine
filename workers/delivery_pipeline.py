@@ -63,7 +63,7 @@ def _deliver_notify_task(task: dict) -> bool:
     return bool(dw.send_customer_message(chat_id, text))
 
 
-def run_batch(limit: int = 2, notify: bool = True) -> dict[str, Any]:
+def run_batch(limit: int = 5, notify: bool = True) -> dict[str, Any]:
     from nirvana import delivery_worker as dw
     before = dw.status_summary()
     res = dw.run_batch(notify=notify, limit=limit)

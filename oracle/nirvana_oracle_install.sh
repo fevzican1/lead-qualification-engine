@@ -21,6 +21,14 @@ fi
 
 echo "[2/6] Python bağımlılıkları (yalnız ücretsiz paketler)"
 "$APP_DIR/.venv/bin/pip" install -q -r requirements.txt
+# Form hatti + webchat Playwright Chromium: DOGRU dizine kur (services
+# PLAYWRIGHT_BROWSERS_PATH=$APP_DIR/.playwright bekler; aksi halde pipeline
+# her turda 'executable doesn't exist' ile duser ve gunluk 100 ulasim 0 kalir).
+mkdir -p "$APP_DIR/.playwright"
+PLAYWRIGHT_BROWSERS_PATH="$APP_DIR/.playwright" "$APP_DIR/.venv/bin/python" -m playwright install chromium >/dev/null 2>&1 \
+  || echo "Playwright Chromium indirilemedi — pipeline sonraki turda yeniden dener"
+PLAYWRIGHT_BROWSERS_PATH="$APP_DIR/.playwright" "$APP_DIR/.venv/bin/python" -m playwright install-deps chromium >/dev/null 2>&1 || true
+chmod -R a+rX "$APP_DIR/.playwright" 2>/dev/null || true
 
 echo "[2.6/6] Dedicated CAPTCHA OCR yığını (ücretsiz apt paketleri; yoksa DOM çözücü)"
 if command -v apt-get >/dev/null 2>&1; then
@@ -88,7 +96,7 @@ print("OK — workers.delivery_pipeline + workers.onboarding_worker bagli")
 PY
 
 echo "[5/6] systemd unit + timer kurulumu"
-for f in nirvana-watchdog.service nirvana-watchdog.timer nirvana-supervisor.service nirvana-supervisor.timer nirvana-delivery.service nirvana-delivery.timer nirvana-deliveryworker.service nirvana-deliveryworker.timer nirvana-linkedin.service nirvana-linkedin.timer nirvana-captcha.service nirvana-captcha.timer nirvana-dispatch.service nirvana-dispatch.timer nirvana-proxy-refresh.service nirvana-proxy-refresh.timer nirvana-salesbot.service nirvana-pipeline.service nirvana-fuel.service nirvana-fuel.timer nirvana-jobwatch.service nirvana-jobwatch.timer nirvana-sentinel.service nirvana-sentinel.timer nirvana-quality.service nirvana-quality.timer nirvana-autopilot.service; do
+for f in nirvana-watchdog.service nirvana-watchdog.timer nirvana-supervisor.service nirvana-supervisor.timer nirvana-delivery.service nirvana-delivery.timer nirvana-deliveryworker.service nirvana-deliveryworker.timer nirvana-linkedin.service nirvana-linkedin.timer nirvana-captcha.service nirvana-captcha.timer nirvana-dispatch.service nirvana-dispatch.timer nirvana-proxy-refresh.service nirvana-proxy-refresh.timer nirvana-precision.service nirvana-precision.timer nirvana-salesbot.service nirvana-pipeline.service nirvana-fuel.service nirvana-fuel.timer nirvana-jobwatch.service nirvana-jobwatch.timer nirvana-sentinel.service nirvana-sentinel.timer nirvana-quality.service nirvana-quality.timer nirvana-autopilot.service; do
   # 217/USER kok nedeni: /etc'deki ESKI unit'te 'User=devsolve' kalmissa ve
   # VM'de o kullanici yoksa timer hic calismaz. install dosyayi ezer.
   install -m 644 "$UNIT_SRC/$f" /etc/systemd/system/
@@ -141,6 +149,7 @@ systemctl restart nirvana-salesbot.service 2>/dev/null || true
 for t in nirvana-watchdog.timer nirvana-supervisor.timer nirvana-delivery.timer \
          nirvana-deliveryworker.timer nirvana-linkedin.timer nirvana-captcha.timer \
          nirvana-dispatch.timer nirvana-fuel.timer nirvana-proxy-refresh.timer \
+         nirvana-precision.timer \
          nirvana-jobwatch.timer nirvana-sentinel.timer nirvana-quality.timer; do
   systemctl enable --now "$t" 2>/dev/null || true
 done
@@ -165,5 +174,9 @@ done
 systemctl daemon-reload
 systemctl enable --now devsolve-ingest.service 2>/dev/null || true
 systemctl enable --now devsolve-feed-sync.timer 2>/dev/null || true
+# 7) Public HTTPS tunel (cloudflared) — OCI 80/443 kapali olsa da onay/webchat linkleri tiklanir
+if [ -f "$APP_DIR/scripts/install_public_tunnel.sh" ]; then
+  bash "$APP_DIR/scripts/install_public_tunnel.sh" || echo "::uyari::public tunel kurulamadi — PUBLIC_BASE_URL elle ayarlanabilir"
+fi
 echo "[6/6] CANLI: pipeline=$(systemctl is-active nirvana-pipeline.service 2>/dev/null || true) webchat=$(systemctl is-active nirvana-webchat.service 2>/dev/null || true) salesbot=$(systemctl is-active nirvana-salesbot.service 2>/dev/null || true) autopilot=$(systemctl is-active nirvana-autopilot.service 2>/dev/null || true)"
 echo "NIRVANA ORACLE INSTALL OK"

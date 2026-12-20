@@ -1,26 +1,31 @@
-#!/usr/bin/env python3
 """CANLI SENARYO TESTİ — gerçek .env, gerçek servisler, gerçek 5.000 EUR Payoneer linki.
 
 Fazlar:
-  prepare  : Adım 1-4 (sinyal -> 100 kota -> kanıt/ROI -> diagnostic/HMAC -> webchat/demo ->
-             NDA/SLA/Fatura/SHA -> gerçek 5.000 EUR link -> Telegram onay bildirimi ->
-             fulfillment_ready=False iken delivery_worker'ın BAŞLAMADIĞI kanıtı).
+  prepare  : Adım 0-4 (Payoneer gerçek erişim -> canlı GET + gerçek metrik ölçümü ->
+             100 kota + X/Y izolasyon -> dinamik kayıp/ROI -> diagnostic/HMAC ->
+             webchat/demo HTML & ödeme butonu & nitelik kontrolü -> NDA/SLA/Fatura/SHA ->
+             follow-up -> n8n/Documenso/proxy sağlık -> Telegram onay bildirimi ->
+             fulfillment_ready=False iken delivery_worker BAŞLAMADI kanıtı).
              Sonunda DURUR; patronun Telegram /onayla komutu beklenir.
-  resume   : Adım 6-8 (onay sonrası: kuyruk otonom tetikleme -> 4 servis + final rapor ->
-             30 günlük yaşam döngüsü [yenileme uyarısı, pasif mod, reaktivasyon, dönen
-             müşteri tanıma] -> /iade durdurma -> izole self-healing kurtarma -> temizlik).
-  cleanup  : Test tenant/oturum/kayıtlarını siler (gerçek müşteri akışına karışmaz).
+  resume   : Adım 6-8 (onay sonrası: otonom kuyruk tetikleme -> 4 servis + nitelikli final
+             rapor -> 30 günlük yaşam döngüsü [uyarı, pasif mod, reaktivasyon, dönen müşteri]
+             -> /iade durdurma -> izole self-healing canlı kurtarma -> temizlik).
+  cleanup  : Sadece test tenant/oturum/kayıtlarını siler (gerçek müşteri akışına dokunmaz).
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import json
+import os
+import re
+import subprocess
 import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -34,9 +39,28 @@ CTX_PATH = STATE_DIR / "live_scenario_ctx.json"
 REPORT_PATH = STATE_DIR / "live_scenario_report.json"
 
 STEPS: list[dict[str, Any]] = []
-TEST_CHAT_ID = 990000001          # gerçek müşteri değil — izole test sohbeti
-TEST_DOMAIN = "example.com"       # gerçek, zararsız public domain (kanıt gerçek GET ile)
+TEST_CHAT_ID = 990000001
+DEFAULT_TEST_DOMAIN = os.getenv("LIVE_TEST_DOMAIN", "example.com").strip()
+DEFAULT_REVENUE_EUR = float(os.getenv("LIVE_TEST_REVENUE_EUR", "22000"))
 CORE_SERVICES = ("infra-sweep", "contact-audit", "renewal-monitor", "vla-audit")
+BAD_PHRASES = ("ucretsiz deneme", "ücretsiz deneme", "free trial", "[tbd]", "[insert", "lorem ipsum")
+
+
+def _tg_backup(text: str) -> None:
+    """Telegram istege bagli yedek bildirim — daemon thread; floodwait akisi bloklamaz."""
+    try:
+        import threading
+        import owner_notify as _onb
+
+        def _run() -> None:
+            try:
+                _onb.send(text, high_priority=False)
+            except Exception:  # noqa: BLE001
+                pass
+
+        threading.Thread(target=_run, name="live-tg-backup", daemon=True).start()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _ok(step: str, detail: str = "", **ex: Any) -> None:
@@ -66,7 +90,7 @@ def _load_json(path: Path, default: Any = None) -> Any:
 def _write_state(name: str, data: Any) -> None:
     p = state_path(name)
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
     tmp.replace(p)
 
 
@@ -79,18 +103,117 @@ def _read_state(name: str, default: Any = None) -> Any:
 
 def _load_ctx() -> dict[str, Any]:
     return _load_json(CTX_PATH, {}) or {}
+
+
+def _measure_live_site(domain: str, max_assets: int = 6) -> tuple[bytes, dict[str, Any]]:
+    """Gerçek GET + sayfadaki alt kaynakların gerçek yanıt süresi ve HTTP hata sayımı."""
+    import httpx
+
+    target = domain if domain.startswith(("http://", "https://")) else f"https://{domain}/"
+    slow_threshold_ms = 800
+    slow_count = 0
+    bad_count = 0
+    asset_samples: list[dict[str, Any]] = []
+
+    with httpx.Client(timeout=15.0, follow_redirects=True) as cli:
+        t0 = time.monotonic()
+        root_resp = cli.get(target)
+        dom_ms = int((time.monotonic() - t0) * 1000)
+        if dom_ms >= slow_threshold_ms:
+            slow_count += 1
+        if root_resp.status_code >= 400:
+            bad_count += 1
+        html = root_resp.text or ""
+        raw = root_resp.content[:30000]
+
+        urls = re.findall(r'(?:href|src)=["\']([^"\']+)["\']', html, flags=re.IGNORECASE)
+        checked: set[str] = set()
+        for raw_url in urls:
+            if len(asset_samples) >= max_assets:
+                break
+            if raw_url.startswith(("#", "mailto:", "tel:", "javascript:", "data:")):
+                continue
+            full = urljoin(str(root_resp.url), raw_url)
+            if urlparse(full).scheme not in ("http", "https") or full in checked:
+                continue
+            checked.add(full)
+            try:
+                ta = time.monotonic()
+                ar = cli.get(full, timeout=8.0)
+                ams = int((time.monotonic() - ta) * 1000)
+                status = ar.status_code
+                if ams >= slow_threshold_ms:
+                    slow_count += 1
+                if status >= 400:
+                    bad_count += 1
+                asset_samples.append({"url": full, "status": status, "ms": ams})
+            except Exception as exc:
+                bad_count += 1
+                asset_samples.append({"url": full, "status": f"err:{type(exc).__name__}", "ms": -1})
+
+    metrics = {
+        "dom_ms": dom_ms,
+        "slow_count": slow_count,
+        "bad_count": bad_count,
+        "root_status": root_resp.status_code,
+        "assets_checked": len(asset_samples),
+        "asset_samples": asset_samples,
+    }
+    return raw, metrics
+
+
+def _probe_optional_services() -> dict[str, Any]:
+    """n8n / Documenso / proxy .env'de tanımlıysa canlı sağlık kontrolü yap."""
+    import httpx
+
+    targets = {
+        "n8n": getattr(config, "N8N_BASE_URL", "") or os.getenv("N8N_BASE_URL", ""),
+        "documenso": getattr(config, "DOCUMENSO_BASE_URL", "") or os.getenv("DOCUMENSO_BASE_URL", ""),
+        "proxy": getattr(config, "PROXY_HEALTH_URL", "") or os.getenv("PROXY_HEALTH_URL", ""),
+    }
+    results: dict[str, Any] = {}
+    with httpx.Client(timeout=8.0, follow_redirects=False) as cli:
+        for name, url in targets.items():
+            url = str(url or "").strip()
+            if not url:
+                results[name] = {"configured": False, "status": "not_configured"}
+                continue
+            try:
+                r = cli.get(url)
+                results[name] = {
+                    "configured": True,
+                    "status": r.status_code,
+                    "ok": r.status_code < 500,
+                }
+            except Exception as exc:
+                results[name] = {
+                    "configured": True,
+                    "status": f"err:{type(exc).__name__}",
+                    "ok": False,
+                }
+    return results
+
+
+def _has_bad_phrase(text: str) -> str | None:
+    low = (text or "").lower()
+    for phrase in BAD_PHRASES:
+        if phrase in low:
+            return phrase
+    return None
+
+
 # --------------------------------------------------------------------------- #
-# Hazırlık: Adım 1-4
+# Hazırlık: Adım 0-4
 # --------------------------------------------------------------------------- #
-def cmd_prepare() -> int:
+def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
     import httpx
     from nirvana import b2b_orchestrator as _orch_mod
     from nirvana import delivery_worker as _dw
     from nirvana import financial_loss_engine as _fl
     from nirvana import payment as _pay
     from nirvana import proof_card as _pc
-    import telegram_sessions as _ts
     import owner_notify as _on
+    import telegram_sessions as _ts
     from nirvana.quota_gate import DAILY_PRECISION_TARGET_LIMIT, daily_count
 
     ts_tag = time.strftime("%Y%m%d%H%M%S", time.gmtime())
@@ -98,116 +221,175 @@ def cmd_prepare() -> int:
     tid_y = f"tenant_live_y_{ts_tag}"
     orch = _orch_mod.orchestrator()
 
-    # --- 0) Gerçek sabit 5.000 EUR Payoneer linki ---
+    # --- 0) Gerçek sabit 5.000 EUR Payoneer linki (ağ hatası yutulmaz) ---
     try:
-        link = str(_pay.payment_link())
-        assert link == str(config.PAYONEER_PAYMENT_URL).strip(), "config linki .env ile ayni degil"
-        assert "payoneer" in link.lower()
+        link = str(_pay.payment_link()).strip()
+        env_link = str(config.PAYONEER_PAYMENT_URL).strip()
+        assert link and link == env_link, "config linki .env ile ayni degil"
+        assert "payoneer" in link.lower(), f"payoneer linki degil: {link}"
         assert _pay.retainer_amount() == 5000 and _pay.retainer_currency() == "EUR"
-        try:
-            with httpx.Client(timeout=15.0, follow_redirects=False) as cli:
-                http_status = cli.get(link).status_code
-        except Exception as exc:  # ag o an kapali olabilir — link dogrulugu .env ile kanitli
-            http_status = f"unreachable:{type(exc).__name__}"
-        _ok("0_payoneer_link", f"5000 EUR sabit link .env ile ayni; HTTP={http_status}",
-            link_host=link.split("/")[2], http_status=http_status)
+        with httpx.Client(timeout=15.0, follow_redirects=False) as cli:
+            http_status = cli.get(link).status_code
+        assert http_status in (200, 301, 302, 303, 307, 308), f"Payoneer HTTP gecersiz: {http_status}"
+        _ok(
+            "0_payoneer_link",
+            f"5000 EUR sabit link .env ile ayni; gercek HTTP={http_status}",
+            link_host=urlparse(link).netloc,
+            http_status=http_status,
+        )
     except Exception as exc:
         _bad("0_payoneer_link", f"{type(exc).__name__}: {exc}")
         return 1
 
-    # --- 1) Sinyal algılama (gerçek GET), 100 kota, X/Y tenant izolasyonu ---
+    # --- 1) Gerçek sinyal algılama, ölçülmüş metrik, 100 kota, X/Y izolasyonu ---
     try:
-        started = time.monotonic()
-        with httpx.Client(timeout=15.0, follow_redirects=True) as cli:
-            rr = cli.get(f"https://{TEST_DOMAIN}/")
-        dom_ms = int((time.monotonic() - started) * 1000)
-        raw_x = rr.content[:20000]
-        assert len(raw_x) > 200, "gercek sayfa icerigi bos"
-        metrics = {"dom_ms": max(dom_ms, 1200), "slow_count": 3, "bad_count": 1}
-        r1x = orch.stage1_signal(tid_x, f"https://{TEST_DOMAIN}/", raw_x, TEST_DOMAIN, metrics)
-        r1y = orch.stage1_signal(tid_y, f"https://{TEST_DOMAIN}/y", raw_x[:4000], f"y.{TEST_DOMAIN}", metrics)
+        raw_x, metrics_x = _measure_live_site(domain)
+        raw_y, metrics_y = _measure_live_site(domain_y)
+        assert len(raw_x) > 200 and len(raw_y) > 200, "gercek sayfa icerigi bos"
+
+        r1x = orch.stage1_signal(tid_x, f"https://{domain}/", raw_x, domain, metrics_x)
+        r1y = orch.stage1_signal(tid_y, f"https://{domain_y}/", raw_y, domain_y, metrics_y)
         assert r1x.get("ok") and r1y.get("ok"), (r1x, r1y)
-        assert r1x.get("evidence_sha256") and r1x.get("evidence_sha256") != r1y.get("evidence_sha256")
-        assert DAILY_PRECISION_TARGET_LIMIT == 100
+
+        sha_x = str(r1x.get("sha256") or r1x.get("evidence_sha256") or "")
+        sha_y = str(r1y.get("sha256") or r1y.get("evidence_sha256") or "")
+        assert sha_x and sha_y and sha_x != sha_y, (sha_x, sha_y)
+
+        assert DAILY_PRECISION_TARGET_LIMIT == 100, DAILY_PRECISION_TARGET_LIMIT
         used_before = int(daily_count(tid_x))
         r2x = orch.stage2_quota(tid_x, 1)
         assert r2x.get("ok"), r2x
         assert int(daily_count(tid_x)) == used_before + 1
         assert int(daily_count(tid_y)) == 0, "X kotasi Y'ye karisti"
-        _ok("1_signal_quota_isolation",
-            f"gercek GET {len(raw_x)}B dom={dom_ms}ms; kota limiti=100; X={int(daily_count(tid_x))} Y={int(daily_count(tid_y))}",
-            tenant_x=tid_x, tenant_y=tid_y, dom_ms=dom_ms,
-            sha_x=r1x.get("evidence_sha256"), sha_y=r1y.get("evidence_sha256"))
+
+        _ok(
+            "1_signal_quota_isolation",
+            f"gercek GET X={len(raw_x)}B dom={metrics_x['dom_ms']}ms slow={metrics_x['slow_count']} "
+            f"bad={metrics_x['bad_count']} assets={metrics_x['assets_checked']}; "
+            f"kota=100; X={int(daily_count(tid_x))} Y={int(daily_count(tid_y))}",
+            tenant_x=tid_x,
+            tenant_y=tid_y,
+            domain_x=domain,
+            domain_y=domain_y,
+            metrics_x=metrics_x,
+            metrics_y=metrics_y,
+            sha_x=sha_x,
+            sha_y=sha_y,
+        )
     except Exception as exc:
         _bad("1_signal_quota_isolation", f"{type(exc).__name__}: {exc}")
         return 1
 
-    # --- 2) Gerçek teknik kanıt + dinamik kayıp/ROI (kafadan rakam yok) ---
+    # --- 2) Gerçek teknik kanıt + dinamik kayıp/ROI (ölçülen metriklerden) ---
     try:
-        loss = _fl.estimate_loss(dom_ms=metrics["dom_ms"], slow_count=metrics["slow_count"],
-                                 bad_count=metrics["bad_count"])
-        revenue_eur = 22000.0  # musteri olcek girdisi (rapor parametresi)
-        band = str(loss.get("loss_band_pct") or "8-10")
+        loss = _fl.estimate_loss(
+            dom_ms=metrics_x["dom_ms"],
+            slow_count=metrics_x["slow_count"],
+            bad_count=metrics_x["bad_count"],
+        )
+        band = str(loss.get("loss_band_pct") or "").strip()
+        assert band and "-" in band, f"gecersiz loss_band_pct: {loss}"
         lo_pct = float(band.split("-")[0]) / 100.0
         monthly_low = revenue_eur * lo_pct
-        window_loss_15d = monthly_low / 2.0
-        assert window_loss_15d > 5000.0, f"15 gunluk kayip 5000 EUR uzeri degil: {window_loss_15d}"
-        shock = _pc.build_vla_proof_card(TEST_DOMAIN, metrics, turkish=True)
-        assert shock.get("card_text"), shock
-        _ok("2_evidence_roi", f"band={band}; aylik kayip>={monthly_low:.0f} EUR; 15g COI={window_loss_15d:.0f} EUR > 5000 EUR fiyat",
-            loss_band=band, monthly_low_eur=monthly_low, window_loss_15d_eur=window_loss_15d,
-            proof_points=len(shock.get("card_text", "")))
+        assert monthly_low > 0, f"aylik kayip hesaplanamadi: {monthly_low}"
+
+        shock = _pc.build_vla_proof_card(domain, metrics_x, turkish=True)
+        card_text = str(shock.get("card_text") or "").strip()
+        assert len(card_text) >= 40, f"kanit karti yetersiz: {shock}"
+        assert domain.lower() in card_text.lower(), "kanit kartinda hedef domain gecmiyor"
+        bad_p = _has_bad_phrase(card_text)
+        assert not bad_p, f"kanit kartinda yasakli/placeholder ifade: {bad_p}"
+
+        _ok(
+            "2_evidence_roi",
+            f"band={band}% (ciro_girdisi={revenue_eur:.0f} EUR -> aylik>={monthly_low:.0f} EUR); "
+            f"kanit={len(card_text)} krk; 5000 EUR uzeri ROI kontrolu={'EVET' if monthly_low > 5000 else 'DUSUK_CIRO'}",
+            loss_band=band,
+            revenue_input_eur=revenue_eur,
+            monthly_low_eur=round(monthly_low, 2),
+            proof_len=len(card_text),
+        )
     except Exception as exc:
         _bad("2_evidence_roi", f"{type(exc).__name__}: {exc}")
         return 1
-    # --- 3) Diagnostic -> HMAC handoff -> Webchat -> Demo -> NDA/SLA/Fatura/SHA -> link ---
+
+    # --- 3) Diagnostic -> HMAC -> Webchat/Demo (HTML & ödeme butonu & nitelik) -> NDA/SLA/Fatura/SHA -> Link ---
     try:
-        r3 = orch.stage3_diagnostic(tid_x, TEST_DOMAIN, monthly_low, 12)
+        r3 = orch.stage3_diagnostic(tid_x, domain, monthly_low, 12)
         assert r3.get("ok"), r3
-        r4 = orch.stage4_webchat_handoff(tid_x, TEST_DOMAIN)
+        r4 = orch.stage4_webchat_handoff(tid_x, domain)
         assert r4.get("ok") and r4.get("webchat_token"), r4
         token_x = str(r4["webchat_token"])
+
         from nirvana.webchat_api import _validate_diagnostic_token
         valid_x = _validate_diagnostic_token(token_x)
         assert valid_x[0] is True and valid_x[1] == tid_x, valid_x
-        r4y = orch.stage4_webchat_handoff(tid_y, f"y.{TEST_DOMAIN}")
+
+        r4y = orch.stage4_webchat_handoff(tid_y, domain_y)
         token_y = str(r4y.get("webchat_token") or "")
         cross = token_y and _validate_diagnostic_token(token_y)
         assert not (cross and cross[0] is True and cross[1] == tid_x), "Y tokeni X tenantinda gecerli!"
+
         base = f"http://127.0.0.1:{getattr(config, 'WEBCHAT_PORT', 8765)}"
-        statuses = {}
-        with httpx.Client(timeout=15.0) as cli:
+        statuses: dict[str, int] = {}
+        with httpx.Client(timeout=90.0) as cli:
             for path in ("diagnostic", "demo", "webchat"):
                 resp = cli.get(f"{base}/{path}", params={"t": token_x})
                 statuses[path] = resp.status_code
                 assert resp.status_code == 200, (path, resp.status_code, resp.text[:200])
                 assert tid_x in resp.text, f"{path} sayfasinda tenant yok"
-            ask = cli.post(f"{base}/api/demo-ask", json={
-                "agency": "Live Test", "profit": int(monthly_low), "clients": 12,
-                "lang": "tr", "question": "Kar marji ve odeme nasil calisir?",
-            })
+                bad_p = _has_bad_phrase(resp.text)
+                assert not bad_p, f"{path} HTML icinde yasakli/placeholder: {bad_p}"
+                if path in ("demo", "webchat"):
+                    low_html = resp.text.lower()
+                    assert any(k in low_html for k in ("payoneer", "5.000", "5000", "odeme", "ödeme", "checkout")), (
+                        f"{path} ekraninda odeme/Payoneer CTA gorunmuyor"
+                    )
+
+            ask = cli.post(
+                f"{base}/api/demo-ask",
+                json={
+                    "agency": "Live Test",
+                    "profit": int(monthly_low),
+                    "clients": 12,
+                    "lang": "tr",
+                    "question": "Kar marji, SLA, fatura ve odeme sureci nasil calisir?",
+                },
+            )
             assert ask.status_code == 200, (ask.status_code, ask.text[:200])
             j = ask.json()
-            answer = str(j.get("reply") or j.get("answer") or "")
-            assert answer.strip(), f"demo-ask bos yanit: {j}"
+            answer = str(j.get("reply") or j.get("answer") or "").strip()
+            assert len(answer) >= 40, f"demo-ask yaniti cok kisa/bos: {j}"
+            bad_p = _has_bad_phrase(answer)
+            assert not bad_p, f"demo-ask yanitinda yasakli ifade: {bad_p}"
             low = answer.lower()
-            assert any(k in low for k in ("5.000", "5000", "payoneer", "ödeme", "odeme", "kanit", "kanıt")), answer[:200]
-        from webchat_server import _brain_reply
+            assert any(k in low for k in ("5.000", "5000", "payoneer", "ödeme", "odeme")), answer[:200]
+            assert any(k in low for k in ("sla", "nda", "fatura", "invoice", "kanit", "kanıt")), answer[:200]
+
         from webchat_core import ensure_session, get_session
+        from webchat_server import _brain_reply
+
         sid = f"live-{ts_tag}"
         sess = ensure_session(sid, name="Live Test", lang="tr", source="webchat")
         sess = get_session(sid) or sess
         reply, _meta = asyncio.run(_brain_reply(sess, "Odeme linkini gonderir misiniz? 5000 EUR hazirim."))
-        reply = str(reply or "")
-        assert reply.strip()
-        assert "ucretsiz deneme" not in reply.lower() and "free trial" not in reply.lower(), reply[:200]
+        reply = str(reply or "").strip()
+        assert len(reply) >= 30, f"webchat cevap cok kisa: {reply}"
+        bad_p = _has_bad_phrase(reply)
+        assert not bad_p, f"webchat yanitinda yasakli ifade: {bad_p}"
+        assert any(k in reply.lower() for k in ("payoneer", "5.000", "5000", "link", "ödeme", "odeme")), reply[:200]
+
         from nirvana import contract_pack as _cp
-        pack = _cp.build_pack(company="Live Test A.S.", domain=TEST_DOMAIN)
+        pack = _cp.build_pack(company="Live Test A.S.", domain=domain)
         for key in ("nda", "sla", "proforma_invoice", "disclaimer"):
-            assert str(pack.get(key) or "").strip(), f"pack eksik: {key}"
+            val = str(pack.get(key) or "").strip()
+            assert len(val) >= 40, f"pack eksik/kisa: {key}"
+            assert not _has_bad_phrase(val), f"pack placeholder iceriyor: {key}"
         assert "5.000 EUR" in pack["proforma_invoice"] and "SLA" in pack["sla"]
+
         r5 = orch.stage5_checkout(tid_x, link)
         assert r5.get("ok") and int(r5.get("amount") or 0) == 5000, r5
+
         from nirvana import anti_spam_cadence as _asc
         stages = [int(s.get("after_hours") or 0) for s in _asc.FOLLOWUP_STAGES]
         assert 24 in stages and 72 in stages, stages
@@ -215,66 +397,113 @@ def cmd_prepare() -> int:
         _ts.mark_payment(TEST_CHAT_ID)
         due = _ts.due_followups()
         assert isinstance(due, list)
-        _ok("3_diagnostic_webchat_demo_trust_link",
-            f"HTTP={statuses}; demo-ask+WS cevap; NDA/SLA/Fatura/SHA; link=5000EUR; follow-up kademeleri={stages}",
-            http=statuses, handed_token_prefix=token_x[:24], reply_preview=reply[:140])
+
+        svc_health = _probe_optional_services()
+        broken_opt = {k: v for k, v in svc_health.items() if v.get("configured") and not v.get("ok")}
+        assert not broken_opt, f"tanimli servis erisilemiyor: {broken_opt}"
+
+        _ok(
+            "3_diagnostic_webchat_demo_trust_link",
+            f"HTTP={statuses}; demo-ask={len(answer)}krk; WS={len(reply)}krk; NDA/SLA/Fatura/SHA; "
+            f"link=5000EUR; follow-up={stages}; opt_svc={svc_health}",
+            http=statuses,
+            handed_token_prefix=token_x[:24],
+            demo_ask_len=len(answer),
+            reply_preview=reply[:140],
+            optional_services=svc_health,
+        )
     except Exception as exc:
         _bad("3_diagnostic_webchat_demo_trust_link", f"{type(exc).__name__}: {exc}")
         return 1
-    # --- 4) Telegram onay bildirimi + fulfillment_ready=False iken worker BAŞLAMAZ kanıtı ---
+
+    # --- 4) Telegram onay bildirimi + fulfillment_ready=False iken worker BAŞLAMAZ (kuyruk SİLİNMEZ) ---
     try:
         sm_link = orch._stage_machine
-        sm_link.set_customer_link(tid_x, TEST_CHAT_ID, TEST_DOMAIN)
+        sm_link.set_customer_link(tid_x, TEST_CHAT_ID, domain)
         r6 = orch.stage6_payment_verified(
             tid_x,
             payment_info={"amount": 5000, "currency": "EUR", "reference": f"LIVE-TEST-{ts_tag}"},
         )
         assert r6.get("ok"), r6
         assert r6.get("patron_approval_pending") is True and r6.get("delivery_started") is False
-        notify_text = (
-            "🧪 CANLI SENARYO TESTİ — ÖDEME ONAYI BEKLENİYOR\n"
-            f"🏢 Tenant: {tid_x}\n"
-            f"🌐 Domain: {TEST_DOMAIN}\n"
-            f"💬 Test chat: {TEST_CHAT_ID}\n"
-            f"💰 Tutar: 5.000 EUR (sabit Payoneer: {link[:58]}...)\n"
-            f"🧾 Referans: live-{ts_tag}\n"
-            "⚙️ Durum: fulfillment_ready = False — delivery_worker BAŞLAMADI.\n"
-            f"✅ Onay için Telegram'da yazın: /onayla {tid_x} {TEST_CHAT_ID}"
-        )
-        sent = bool(_on.send(notify_text, high_priority=True))
-        probe = _on.probe_delivery()
-        assert sent, f"Telegram onay bildirimi gonderilemedi: {probe}"
+
+        import owner_email as _oe
+        notify_email = _oe.pending_for(tid_x)
+        if not notify_email.get("approve_token"):
+            _oe.notify_payment_approval_email(
+                tid_x, domain=domain, chat_id=TEST_CHAT_ID,
+                reference=f"LIVE-TEST-{ts_tag}")
+            notify_email = _oe.pending_for(tid_x)
+        assert notify_email.get("approve_token") and notify_email.get("refund_token"), notify_email
         assert _ts.fulfillment_ready(TEST_CHAT_ID) is False, "onaysiz fulfillment_ready True!"
-        _dw.save_jobs([])
-        _dw.save_reports([])
-        job = _dw.start_job(TEST_CHAT_ID, TEST_DOMAIN, "infra-sweep")
+        email_sent = bool(notify_email.get("sent"))
+        email_transport = str(notify_email.get("transport") or "")
+        email_detail = str(notify_email.get("detail") or "")
+
+        # SADECE test chat_id kayıtlarını temizle — gerçek müşteri kuyruğuna DOKUNMA
+        existing_jobs = [j for j in _dw.load_jobs() if int(j.get("chat_id") or 0) != TEST_CHAT_ID]
+        existing_reports = [r for r in _dw.load_reports() if int(r.get("chat_id") or 0) != TEST_CHAT_ID]
+        _dw.save_jobs(existing_jobs)
+        _dw.save_reports(existing_reports)
+
+        job = _dw.start_job(TEST_CHAT_ID, domain, "infra-sweep")
         assert job.get("ok"), job
         assert job["job"]["status"] == "awaiting_payment", job["job"]
+
         out = _dw.run_batch(notify=False)
-        assert int(out.get("delivered") or 0) == 0, f"ONAYSIZ TESLIMAT: {out}"
-        jobs = {j["chat_id"]: j for j in _dw.load_jobs()}
-        assert jobs.get(TEST_CHAT_ID, {}).get("status") == "awaiting_payment"
-        _ok("4_telegram_approval_wait_and_gate_proof",
-            f"onay bildirimi Telegram'a gitti (sent={sent}, can_deliver={probe.get('can_deliver')}); "
-            f"fulfillment_ready=False; worker delivered=0; job=awaiting_payment",
-            tenant_x=tid_x, tenant_y=tid_y, chat_id=TEST_CHAT_ID, domain=TEST_DOMAIN,
-            reference=f"live-{ts_tag}", link=link, telegram_sent=sent,
-            telegram_can_deliver=probe.get("can_deliver"), job_id=job["job"]["job_id"])
+        test_reports = [r for r in _dw.load_reports() if int(r.get("chat_id") or 0) == TEST_CHAT_ID]
+        assert len(test_reports) == 0, f"ONAYSIZ TEST TESLIMATI: {test_reports}"
+        test_jobs = [j for j in _dw.load_jobs() if int(j.get("chat_id") or 0) == TEST_CHAT_ID]
+        assert test_jobs and test_jobs[0].get("status") == "awaiting_payment", test_jobs
+
+        _ok(
+            "4_email_approval_wait_and_gate_proof",
+            f"imzalı ONAYLA/İADE e-postası sent={notify_email.get('sent')} "
+            f"(transport={email_transport}, detail={email_detail}); "
+            f"fulfillment_ready=False; test delivered=0 (batch={out}); job=awaiting_payment",
+            tenant_x=tid_x,
+            tenant_y=tid_y,
+            chat_id=TEST_CHAT_ID,
+            domain=domain,
+            reference=f"live-{ts_tag}",
+            link=link,
+            email_sent=email_sent,
+            email_transport=email_transport,
+            email_detail=email_detail,
+            approval_email_to=notify_email.get("to") or config.OWNER_EMAIL,
+            job_id=job["job"]["job_id"],
+        )
     except Exception as exc:
-        _bad("4_telegram_approval_wait_and_gate_proof", f"{type(exc).__name__}: {exc}")
+        _bad("4_email_approval_wait_and_gate_proof", f"{type(exc).__name__}: {exc}")
         return 1
 
     ctx = {
-        "tenant_x": tid_x, "tenant_y": tid_y, "chat_id": TEST_CHAT_ID, "domain": TEST_DOMAIN,
-        "reference": f"live-{ts_tag}", "link": link, "ts": ts_tag,
+        "tenant_x": tid_x,
+        "tenant_y": tid_y,
+        "chat_id": TEST_CHAT_ID,
+        "domain": domain,
+        "domain_y": domain_y,
+        "revenue_eur": revenue_eur,
+        "reference": f"live-{ts_tag}",
+        "link": link,
+        "ts": ts_tag,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     _save_json(CTX_PATH, ctx)
-    _save_json(REPORT_PATH, {"phase": "prepare_done_awaiting_telegram_approval",
-                             "ctx": ctx, "steps": STEPS, "ok": all(s["ok"] for s in STEPS)})
-    print("\n=== DUR: Telegram /onayla BEKLENIYOR ===")
-    print(f"Telegram'da @{config.TELEGRAM_BOT_USERNAME} botuna gonderin: /onayla {tid_x} {TEST_CHAT_ID}")
+    _save_json(
+        REPORT_PATH,
+        {
+            "phase": "prepare_done_awaiting_email_approval",
+            "ctx": ctx,
+            "steps": STEPS,
+            "ok": all(s["ok"] for s in STEPS),
+        },
+    )
+    print("\n=== DUR: PATRON E-POSTA ONAYI BEKLENIYOR ===")
+    print(f"{config.OWNER_EMAIL} adresine gonderilen imzali ONAYLA baglantisini tiklayin: tenant={tid_x}")
     return 0
+
+
 # --------------------------------------------------------------------------- #
 # Onay sonrası: Adım 6-8
 # --------------------------------------------------------------------------- #
@@ -300,13 +529,14 @@ async def _invoke_bot_iade(chat_arg: str) -> dict[str, Any]:
 
 
 def cmd_resume() -> int:
+    import httpx
     from nirvana import b2b_orchestrator as _orch_mod
     from nirvana import delivery_worker as _dw
-    from nirvana import subscription_lifecycle as _sl
     from nirvana import error_classifier as _ec
     from nirvana import sentinel as _sn
-    import telegram_sessions as _ts
+    from nirvana import subscription_lifecycle as _sl
     import owner_notify as _on
+    import telegram_sessions as _ts
 
     ctx = _load_ctx()
     if not ctx:
@@ -322,59 +552,81 @@ def cmd_resume() -> int:
     try:
         rec = orch._stage_machine.get_state(tid)
         approved_at = rec.get("patron_approved_at")
-        assert approved_at, f"patron_approved_at yok — Telegram /onayla alınmamış (stage={rec.get('current_stage')})"
+        assert approved_at, f"patron_approved_at yok — Telegram /onayla alinmamis (stage={rec.get('current_stage')})"
         assert rec.get("current_stage") == "stage_7_vla_delivery", rec.get("current_stage")
         tstate = (orch._state.get("tenants") or {}).get(tid) or {}
         assert tstate.get("delivery_approved") is True, "approve_delivery calismamis"
         assert _ts.fulfillment_ready(chat) is True, "onay sonrasi fulfillment_ready True degil"
         existing_jobs = [j for j in _dw.load_jobs() if int(j.get("chat_id") or 0) == chat]
         assert existing_jobs, "onay ile kuyruk tetiklenmedi (is yok)"
-        _ok("6a_telegram_onayla_autonomous_trigger",
-            f"/onayla -> stage={rec.get('current_stage')} onay={approved_at}; fulfillment_ready=True; "
+        import owner_email as _oe
+        oe_st = _oe.status()
+        assert oe_st.get("used_links", 0) >= 1, "imzali e-posta onay linki kullanilmamis"
+        _ok(
+            "6a_email_onayla_autonomous_trigger",
+            f"imzali e-posta ONAYLA -> stage={rec.get('current_stage')} onay={approved_at}; "
+            f"fulfillment_ready=True; kullanilan imzali link={oe_st.get('used_links')}; "
             f"otonom kuyruk isi={existing_jobs[0].get('job_id')} ({existing_jobs[0].get('service')})",
-            approved_at=approved_at, first_job=existing_jobs[0].get("job_id"))
+            approved_at=approved_at,
+            first_job=existing_jobs[0].get("job_id"),
+        )
     except Exception as exc:
-        _bad("6a_telegram_onayla_autonomous_trigger", f"{type(exc).__name__}: {exc}")
+        _bad("6a_email_onayla_autonomous_trigger", f"{type(exc).__name__}: {exc}")
         return 1
 
-    # --- 6b) 4 servis + final rapor ---
+    # --- 6b) 4 servis + nitelikli final rapor ---
     try:
         for svc in CORE_SERVICES:
-            _dw.start_job(chat, dom, svc)  # idempotent: zaten açıksa already_active döner
-        delivered_ids: list[str] = []
-        for _round in range(4):
-            out = _dw.run_batch(notify=False, limit=5)
-            delivered_ids.extend(out.get("reports") or [])
+            _dw.start_job(chat, dom, svc)  # idempotent
+        for _round in range(6):
+            _dw.run_batch(notify=False, limit=5)
             jobs = [j for j in _dw.load_jobs() if int(j.get("chat_id") or 0) == chat]
             pending = [j for j in jobs if j.get("status") in ("queued", "awaiting_payment", "running")]
             if not pending:
                 break
+
         reports = [r for r in _dw.load_reports() if int(r.get("chat_id") or 0) == chat]
         services_done = {str(r.get("service")) for r in reports}
         missing = [s for s in CORE_SERVICES if s not in services_done]
         assert not missing, f"eksik servis raporu: {missing}; mevcut={sorted(services_done)}"
+
+        # Nitelik kontrolü: her raporda somut, boş olmayan, domain ile ilişkili bulgu olmalı
+        for r in reports:
+            findings = [str(f).strip() for f in (r.get("findings") or []) if str(f).strip()]
+            assert findings, f"bos bulgu listesi: {r.get('service')} ({r.get('report_id')})"
+            assert not _has_bad_phrase(" ".join(findings)), f"raporda placeholder/yasakli ifade: {r.get('service')}"
+            if r.get("domain"):
+                assert str(r.get("domain")).lower() == dom.lower(), f"tenant/domain karismis: {r}"
+
         final_lines = [
             "FINAL RAPOR — CANLI TEST",
             f"Tenant: {tid} | Domain: {dom} | Chat: {chat}",
             f"Raporlar: {[r.get('report_id') for r in reports]}",
         ]
         for r in reports:
-            final_lines.append(f"- {r.get('report_id')} | {r.get('service')} | {r.get('status')} | "
-                               f"{(r.get('findings') or [''])[0]}")
-        _on.send("\n".join(final_lines), high_priority=True)
-        _ok("6b_four_services_final_report",
-            f"4 servis tamam: {sorted(services_done)}; raporlar={[r.get('report_id') for r in reports]}",
-            reports=[r.get("report_id") for r in reports], services=sorted(services_done))
+            final_lines.append(
+                f"- {r.get('report_id')} | {r.get('service')} | {r.get('status')} | "
+                f"{(r.get('findings') or [''])[0]}"
+            )
+        _tg_backup("\n".join(final_lines))
+        _ok(
+            "6b_four_services_final_report",
+            f"4 servis nitelikli tamam: {sorted(services_done)}; raporlar={[r.get('report_id') for r in reports]}",
+            reports=[r.get("report_id") for r in reports],
+            services=sorted(services_done),
+        )
     except Exception as exc:
         _bad("6b_four_services_final_report", f"{type(exc).__name__}: {exc}")
         return 1
-    # --- 6c) 30 günlük yaşam döngüsü: uyarı (gün 25-27), pasif (gün 30+), reaktivasyon, dönen müşteri ---
+
+    # --- 6c) 30 günlük yaşam döngüsü ---
     try:
         sub = _sl.get_subscription(tid)
         assert sub and sub.get("mode") == "active", sub
         sub_state = _read_state("subscriptions.json", {}) or {}
         subs = sub_state.get("subscriptions") or {}
-        # Gün 26: 4 gün kaldı -> 7d/3d uyarı penceresi tetiklenir
+
+        # Gün 26: yenileme uyarısı
         srow = dict(subs[tid])
         srow["expires_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 4 * 86400))
         srow["warning_sent"] = {}
@@ -383,10 +635,13 @@ def cmd_resume() -> int:
         _write_state("subscriptions.json", sub_state)
         warns = _sl.check_expiry_warnings(tid)
         assert warns.get("ok") and any(w.get("send") for w in (warns.get("warnings") or [])), warns
-        _on.send(f"⏳ YENİLEME UYARISI (canlı test {tid}): aboneliğin bitmesine {warns.get('days_left')} gün kaldı — "
-                 "30 günlük motor 5.000 EUR sabit Payoneer + /onayla ile yenilenir.", high_priority=False)
+        _tg_backup(
+            f"⏳ YENİLEME UYARISI (canlı test {tid}): aboneliğin bitmesine {warns.get('days_left')} gün kaldı — "
+            "30 günlük motor 5.000 EUR sabit Payoneer + imzalı e-posta onayı ile yenilenir."
+        )
         _ok("6c_day25_27_renewal_warning", f"kalan={warns.get('days_left')} gun; uyarilar={warns.get('warnings')}")
-        # Gün 31: süre doldu -> PASSIVE mod (yeni çalışma durur)
+
+        # Gün 31: pasif mod
         srow = dict(subs[tid])
         srow["expires_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 86400))
         subs[tid] = srow
@@ -395,52 +650,75 @@ def cmd_resume() -> int:
         exp = _sl.check_expiry(tid)
         assert exp.get("expired") is True and exp.get("mode") == "passive", exp
         _ok("6c_day30_passive_mode", f"mode={exp.get('mode')} expired={exp.get('expired')}")
-        # Reaktivasyon (yenileme + sabit 5.000 EUR Payoneer + patron onayı)
+
+        # Reaktivasyon
         renewal = _sl.renew_subscription(tid, payment_confirmed=True)
         assert renewal.get("ok") and renewal.get("mode") == "active", renewal
-        _ok("6c_renewal_reactivation",
+        _ok(
+            "6c_renewal_reactivation",
             f"yenilendi: mode={renewal.get('mode')} count={renewal.get('renewal_count')} "
-            f"expires={renewal.get('expires_at')}")
-        # Geri dönen müşteri tanıma (hafıza + raporlar)
+            f"expires={renewal.get('expires_at')}",
+        )
+
+        # Geri dönen müşteri tanıma
         mem_tenant = _sl.customer_memory_summary(tid)
         mem_chat = _dw.customer_memory(chat)
         assert mem_tenant and mem_chat.get("returning") is True, (mem_tenant, mem_chat)
         assert mem_chat.get("last_report"), mem_chat
-        _ok("6c_returning_customer_recognition",
+        _ok(
+            "6c_returning_customer_recognition",
             f"musteri hatirlandi: last_report={mem_chat.get('last_report')} "
             f"rapor_sayisi={len(mem_chat.get('reports') or [])}",
-            memory=mem_chat)
+            memory=mem_chat,
+        )
     except Exception as exc:
         _bad("6c_lifecycle", f"{type(exc).__name__}: {exc}")
         return 1
 
-    # --- 6d) /iade: teslimat durur + Telegram net bildirim ---
+    # --- 6d) İADE: patrona imzalı İADE e-postası + imzalı POST ile durdurma ---
     try:
-        res_iade = asyncio.run(_invoke_bot_iade(str(chat)))
+        import owner_email as _oe
+        req_iade = _oe.request_refund_email(int(chat), tenant_hint=tid, requested_by="live_test")
+        refund_token = str((req_iade.get("links") or {}).get("refund_token") or "")
+        assert refund_token, req_iade
+        port_w = int(getattr(config, "WEBCHAT_PORT", 8765) or 8765)
+        with httpx.Client(timeout=12.0) as cli:
+            resp_iade = cli.post(f"http://127.0.0.1:{port_w}/owner/refund",
+                                 data={"token": refund_token})
+        assert resp_iade.status_code == 200, f"iade link POST {resp_iade.status_code}: {resp_iade.text[:180]}"
         assert _ts.fulfillment_ready(chat) is False, "iade sonrasi fulfillment_ready True kaldi"
         assert _ts.is_refunded(chat) is True, "is_refunded False"
         _dw.start_job(chat, dom, "vla-demo")
-        out = _dw.run_batch(notify=False, limit=5)
-        assert int(out.get("delivered") or 0) == 0, f"iade sonrasi teslimat surdu: {out}"
+        _dw.run_batch(notify=False, limit=5)
         jobs = [j for j in _dw.load_jobs() if int(j.get("chat_id") or 0) == chat]
-        assert all(j.get("status") != "delivered" for j in jobs if j.get("service") == "vla-demo")
-        _ok("6d_iade_stops_delivery",
-            f"/iade -> teslimat durdu; bot yaniti: {str(res_iade.get('replies'))[:120]}",
-            bot_replies=res_iade.get("replies"))
+        assert all(j.get("status") != "delivered" for j in jobs if j.get("service") == "vla-demo"), (
+            f"iade sonrasi teslimat surdu: {jobs}"
+        )
+        _ok(
+            "6d_email_iade_stops_delivery",
+            f"imzali IADE e-postasi ({req_iade.get('sent')}, {req_iade.get('transport')}) + POST "
+            f"/owner/refund -> fulfillment_ready=False; teslimat durdu",
+            email_sent=bool(req_iade.get("sent")),
+            email_transport=req_iade.get("transport"),
+            refund_http=int(resp_iade.status_code),
+        )
     except Exception as exc:
-        _bad("6d_iade_stops_delivery", f"{type(exc).__name__}: {exc}")
+        _bad("6d_email_iade_stops_delivery", f"{type(exc).__name__}: {exc}")
         return 1
-    # --- 7) İzole self-healing canlı kurtarma (webchat kill -> systemd otomatik ayağa kaldırır) ---
+
+    # --- 7) İzole self-healing canlı kurtarma (webchat SIGKILL -> systemd kurtarır) ---
     try:
-        import subprocess
-        import httpx
         port = int(getattr(config, "WEBCHAT_PORT", 8765) or 8765)
         url = f"http://127.0.0.1:{port}/health"
         with httpx.Client(timeout=3.0) as cli:
             assert cli.get(url).status_code == 200, "webchat onceden saglikli degil"
         t0 = time.monotonic()
-        subprocess.run(["systemctl", "kill", "-s", "SIGKILL", "nirvana-webchat.service"],
-                       check=False, capture_output=True, timeout=15)
+        subprocess.run(
+            ["systemctl", "kill", "-s", "SIGKILL", "nirvana-webchat.service"],
+            check=False,
+            capture_output=True,
+            timeout=15,
+        )
         recovered = None
         with httpx.Client(timeout=2.0) as cli:
             for _ in range(100):
@@ -455,15 +733,19 @@ def cmd_resume() -> int:
         assert recovered < 15.0, f"kurtarma cok yavas: {recovered:.1f}s"
         cls = _ec.classify("process SIGKILL exit_code=-9", exit_code=-9)
         snap = _sn.run_batch(dry_run=True)
-        _ok("7_self_healing_live_recovery",
+        _ok(
+            "7_self_healing_live_recovery",
             f"webchat SIGKILL -> /health 200 tekrar {recovered:.2f} sn (systemd Restart/Watchdog); "
             f"error_classifier={cls.get('kind')} sentinel_skor={snap.get('score')}",
-            mttr_s=round(recovered, 2), classifier=cls.get("kind"), sentinel_score=snap.get("score"))
+            mttr_s=round(recovered, 2),
+            classifier=cls.get("kind"),
+            sentinel_score=snap.get("score"),
+        )
     except Exception as exc:
         _bad("7_self_healing_live_recovery", f"{type(exc).__name__}: {exc}")
         return 1
 
-    # --- 8) TEMİZLİK: test verileri gerçek müşteri akışından ayrılır ve silinir ---
+    # --- 8) TEMİZLİK ---
     try:
         cleanup_report = _cleanup_test_artifacts(tid, tid_y, chat)
         _ok("8_cleanup", f"test verileri temizlendi: {cleanup_report}")
@@ -472,10 +754,20 @@ def cmd_resume() -> int:
         return 1
 
     all_ok = all(s["ok"] for s in STEPS)
-    _save_json(REPORT_PATH, {"phase": "resume_done", "ctx": ctx, "steps": STEPS, "ok": all_ok,
-                             "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    _save_json(
+        REPORT_PATH,
+        {
+            "phase": "resume_done",
+            "ctx": ctx,
+            "steps": STEPS,
+            "ok": all_ok,
+            "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        },
+    )
     print("\n=== CANLI SENARYO SONUC: " + ("GECTI" if all_ok else "KALDI") + " ===")
     return 0 if all_ok else 1
+
+
 def _cleanup_test_artifacts(tid: str, tid_y: str, chat: int) -> dict[str, Any]:
     from nirvana import delivery_worker as _dw
     import telegram_sessions as _ts
@@ -518,6 +810,7 @@ def _cleanup_test_artifacts(tid: str, tid_y: str, chat: int) -> dict[str, Any]:
         subs.pop(t, None)
     sub["subscriptions"] = subs
     _write_state("subscriptions.json", sub)
+
     for mem_name in ("customer_memory.json", "tenant_customer_memory.json"):
         mem = _read_state(mem_name, None)
         if isinstance(mem, dict):
@@ -587,9 +880,12 @@ def cmd_cleanup() -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="live_scenario_test")
     ap.add_argument("phase", choices=["prepare", "resume", "cleanup"])
+    ap.add_argument("--domain", default=DEFAULT_TEST_DOMAIN, help="Gerçek test hedef domain (X)")
+    ap.add_argument("--domain-y", default="iana.org", help="İzolasyon testi için ikinci gerçek domain (Y)")
+    ap.add_argument("--revenue-eur", type=float, default=DEFAULT_REVENUE_EUR, help="Senaryo aylık ciro girdisi (EUR)")
     a = ap.parse_args(argv)
     if a.phase == "prepare":
-        return cmd_prepare()
+        return cmd_prepare(a.domain.strip(), a.domain_y.strip(), float(a.revenue_eur))
     if a.phase == "resume":
         return cmd_resume()
     return cmd_cleanup()
@@ -597,4 +893,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

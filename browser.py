@@ -150,7 +150,7 @@ def _is_browser_proc(args: str) -> bool:
     return _is_chromium(args) or _is_playwright_driver(args)
 
 
-def purge_chromium(*, stale_after_s: float = 30.0) -> int:
+def purge_chromium(*, stale_after_s: float = 30.0, include_driver: bool = True) -> int:
     """Kullan-at artık süpürmesi (kural 2): kalan tarayıcı artıklarını imha et.
 
     1) **Kendi işlem ağacımızdaki** tüm Chromium + Playwright sürücüsü süreçleri
@@ -176,6 +176,16 @@ def purge_chromium(*, stale_after_s: float = 30.0) -> int:
     children: dict[int, list[tuple[int, str]]] = {}
     for pid, ppid, _age, args in rows:
         children.setdefault(ppid, []).append((pid, args))
+    def _hit(args: str) -> bool:
+        # Normal lead sonrasi temizlikte (include_driver=False) aktif Playwright
+        # node surucusu ASLA oldurulmez; yoksa sonraki lead'de BrowserType.launch
+        # "Connection closed while reading from the driver" ile coker ve gunluk
+        # 100 ulasim yalnizca ilk 4 hedefte kalir. Surucuyu yalnizca hard-timeout
+        # watchdog'u (include_driver=True) oldurur.
+        if _is_playwright_driver(args):
+            return bool(include_driver)
+        return _is_chromium(args)
+
     killed = 0
     # 1) Kendi ağacımız (BFS): python -> playwright driver -> chromium -> renderer.
     me = os.getpid()
@@ -187,13 +197,13 @@ def purge_chromium(*, stale_after_s: float = 30.0) -> int:
             if pid in seen:
                 continue
             seen.add(pid)
-            if _is_browser_proc(args) and _kill_pid(pid):
+            if _hit(args) and _kill_pid(pid):
                 killed += 1
             stack.append(pid)
     # 2) Yetim + yaşlı zombiler (ppid=1): crash sonrası terk edilmiş artıklar.
     for pid, ppid, age, args in rows:
         if pid in seen or ppid != 1 or age < stale_after_s:
             continue
-        if _is_browser_proc(args) and _kill_pid(pid):
+        if _hit(args) and _kill_pid(pid):
             killed += 1
     return killed

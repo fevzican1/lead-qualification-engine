@@ -796,6 +796,10 @@ def test_dual_delivery_no_smtp_is_safe_noop(isolated_state, monkeypatch):
     from nirvana import dual_delivery as dd
     monkeypatch.setattr(config, "ROOT", isolated_state)
     monkeypatch.setattr(config, "SENDER_EMAIL", "", raising=False)
+    # Gerçek .env'de App Password setliyken bile test deterministik olsun: SMTP
+    # kimlikleri AÇIKÇA boşaltılır (yoksa canlı SMTP bağlantısı denenir).
+    monkeypatch.setattr(config, "SMTP_PASSWORD", "", raising=False)
+    monkeypatch.setattr(config, "CORPORATE_SMTP_PASSWORD", "", raising=False)
     out = dd.send_dual_email(to_addr="info@acme.com", subject="t", body_text="b")
     assert out["sent"] is False and out["error"] == "smtp_credentials_absent"
 

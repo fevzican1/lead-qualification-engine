@@ -888,7 +888,7 @@ def _run_browser_pipeline(
                 except Exception:  # noqa: BLE001 — kapanış hatası hattı düşürmez
                     pass
             try:
-                browser.purge_chromium()
+                browser.purge_chromium(include_driver=False)
             except Exception:  # noqa: BLE001 — süpürme hatası hattı düşürmez
                 pass
             gc.collect()

@@ -330,6 +330,10 @@ def main() -> None:
                 print(f"Kuyruktaki bildirim iletildi: {relay}")
         except Exception:
             logger.exception("Queued notify relay failed (auto_runner)")
+        # Patron onayı artık YALNIZCA imzalı web linkinden (webchat /owner/approval
+        # ve /owner/refund) alınır. IMAP gelen-kutusu okuması KALDIRILDI — owner
+        # ana Gmail hesabına okuma/silme izni vermek istemiyor (SMTP App Password
+        # yalnızca GÖNDERİM için kullanılır).
         knowledge.reload_overlays()
         knowledge.refresh()
         domain_store.hydrate_from_leads()
@@ -358,6 +362,9 @@ def main() -> None:
         dumped = domain_store.evict_below(min_easy)
         if dumped:
             print(f"Düşük skorlu kuyruk atıldı: {dumped} (HTTP yok, yer açıldı)")
+        tr_purged = domain_store.purge_turkey()
+        if tr_purged:
+            print(f"OUTREACH TR HARIC: {tr_purged} .tr domain kuyruktan çıkarıldı")
 
         smb_early = bool(getattr(config, "SMB_LANE_ENABLED", False))
         print("\n[0/3] Dış feed (Common Crawl / GitHub, Oracle HTTP yok)...")
@@ -478,7 +485,7 @@ def main() -> None:
             time.sleep(3600)
             continue
 
-        if smb:
+        if smb and not getattr(config, "FORM_LANE_ON_GITHUB", False):
             print("\n[3/3] Formlar dolduruluyor...")
             # Her sayfa işleminin kendi Playwright timeout'u var; ANCAK turun
             # tamamı da sınırlı olmalı: takılı bir Chromium/POST, timeout yokken

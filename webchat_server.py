@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio, hashlib, json, logging, os, re, time, uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs
 try:  # annotation, _lazy_app icinde de gorunur olsun (modul globals)
     from fastapi import Request  # type: ignore
 except Exception:  # pragma: no cover - fastapi yoksa sunucu zaten acilmaz
@@ -336,6 +337,7 @@ async def _brain_reply(session, user_text):
                 # bagimsiz — musteri ilk "odeme/link" sorusunda gorur).
                 _final_ag = _ensure_payment_link(_final_ag, user_text,
                                                 session=session, lang=lang)
+                _final_ag = _ensure_trust_tail(_final_ag, user_text, lang=lang)
                 return _final_ag, _scored_ag
     except Exception:
         logger.debug("agency hatti atlandi", exc_info=True)
@@ -352,7 +354,7 @@ async def _brain_reply(session, user_text):
         # model -> fallback. Basarisizsa asagidaki klasik yola dusulur.
         try:
             from core import llm_router as _router  # type: ignore
-            routed = await _router.aroute(msgs, temperature=0.6, max_tokens=280, lang=lang)
+            routed = await _router.aroute(msgs, temperature=0.6, max_tokens=96, lang=lang)
             reply = str((routed or {}).get("text") or "").strip()
         except Exception as _re:
             logger.debug("llm_router atlandi: %s", _re)
@@ -366,7 +368,7 @@ async def _brain_reply(session, user_text):
             import ollama_client as _oc  # type: ignore
             fn = getattr(_oc, "chat_webchat", None)
             if callable(fn):
-                out = fn(msgs, temperature=0.6, max_tokens=280, timeout=60.0)
+                out = fn(msgs, temperature=0.6, max_tokens=96, timeout=60.0)
                 if isinstance(out, tuple):
                     out = out[0] if out else ""
                 return str(out or "")
@@ -377,12 +379,32 @@ async def _brain_reply(session, user_text):
     except Exception as exc: logger.warning("ollama down (sid=%s): %s - yedek", sid, exc); reply = ""
     if not reply: reply = fallback_reply(lang=lang, tone=str(scored.get("tone") or "educate"), name=name)
     reply = audit_reply(reply, lang=lang)
+    reply = _ensure_trust_tail(reply, user_text, lang=lang)
     # --- ODEME KAPISI (tek kaynak): odeme niyeti olan her mesajda Payoneer
     # linki deterministik olarak eklenir. Daha once bu yalnizca worker
     # loop'unda oluyordu; demo-ask ve dogrudan _brain_reply cagrilari linki
     # KAÇIRIYORDU (musteri odeme adimini gormeden kapanis yapamiyordu).
     reply = _ensure_payment_link(reply, user_text, session=session, lang=lang)
     return reply, scored
+def _ensure_trust_tail(reply: str, user_text: str, *, lang: str = "tr") -> str:
+    """Guven sorusu/eksikliginde NDA+SLA+Fatura+SHA guvence satirini deterministik ekle."""
+    try:
+        low_q = (user_text or "").lower()
+        low_r = (reply or "").lower()
+        asks = any(k in low_q for k in ("sla", "nda", "fatura", "invoice", "sozlesme", "sözleşme",
+                                        "garanti", "kanit", "kanıt", "sha", "guvence", "güvence",
+                                        "contract", "trust", "guven", "güven"))
+        has_all = all(k in low_r for k in ("nda", "sla")) and ("fatura" in low_r or "invoice" in low_r)
+        if not asks or has_all:
+            return reply
+        tail = ("\n\nKurumsal güvence: önceden imzalı NDA (gizlilik), 24 saatte başlayan SLA, "
+                "5.000 EUR resmi B2B fatura ve teknik kanıt için SHA-256 özeti sözleşme paketinde yer alır."
+                if lang == "tr" else
+                "\n\nCorporate assurance: pre-signed NDA, SLA starting within 24h, "
+                "5,000 EUR B2B invoice, and a SHA-256 technical evidence digest in the contract pack.")
+        return (reply or "").rstrip() + tail
+    except Exception:
+        return reply
 def _ensure_payment_link(reply: str, user_text: str, *, session=None, lang: str = "tr") -> str:
     """Odeme niyeti varsa Payoneer linkini bir kez ve dogru sekilde ekler.
 
@@ -631,8 +653,54 @@ def _lazy_app():
         p = TEMPLATES_DIR / "chat.html"
         html = p.read_text(encoding="utf-8") if p.exists() else "<html><body><h1>DevSolve Live Chat</h1></body></html>"
         return HTMLResponse(html)
+    def _diag_ctx(token: str):
+        """HMAC diagnostic token doğrula -> (ok, tenant_id, info)."""
+        try:
+            from nirvana.webchat_api import _validate_diagnostic_token
+            return _validate_diagnostic_token(str(token or ""))
+        except Exception:
+            return (False, None, None)
+
+    def _tenant_pay_link() -> str:
+        try:
+            from nirvana.payment import payment_link as _pl
+            return str(_pl() or "")
+        except Exception:
+            return ""
+
+    @f.get("/diagnostic")
+    async def diagnostic_page(request: Request):
+        token = str(request.query_params.get("t") or "")
+        ok, tid, _info = _diag_ctx(token)
+        if not ok or not tid:
+            return HTMLResponse("<h1>Geçersiz veya süresi dolmuş token</h1><p>Erişim engellendi.</p>", status_code=403)
+        rec: dict = {}
+        try:
+            from nirvana.stage_machine import machine as _sm_factory
+            rec = _sm_factory().get_state(str(tid)) or {}
+        except Exception:
+            rec = {}
+        pay = _tenant_pay_link()
+        sha = str(rec.get("evidence_sha256") or "")
+        html = f"""<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Kisisellestirilmis Tanisma — {tid}</title>
+<style>body{{font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:820px;margin:36px auto;padding:0 18px}}.card{{border:1px solid #e5e7eb;border-radius:12px;padding:28px;background:#f9fafb}}.btn{{display:inline-block;margin:8px 8px 0 0;padding:14px 26px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:700}}.pay{{background:#059669}}.mono{{font-family:monospace;font-size:12px;color:#6b7280}}</style></head>
+<body><div class="card"><h1>🔐 Kişiselleştirilmiş Teknik Tanışma</h1><p>Merhaba <strong>{tid}</strong> — bu sayfa yalnızca sizin firmanız için hazırlandı.</p><p><strong>Kanıt (Evidence Gate):</strong> Tüm finansal veriler doğrulanabilir SHA-256 kanıt anlık görüntüsüne bağlıdır.</p><p class="mono">Evidence ID: {str(rec.get("evidence_id") or "-")} | SHA-256: {sha or "-"}</p><a class="btn" href="/demo?t={token}">🎯 İnteraktif Demo &amp; Kâr Reçetesi</a><a class="btn" href="/webchat?t={token}">💬 Canlı Çözüm Oturumu</a><a class="btn pay" href="{pay}">💳 5.000 EUR Payoneer Ödeme</a><p class="mono" style="margin-top:22px;">origin: verified | tenant_id: {tid}</p></div></body></html>"""
+        return HTMLResponse(html)
+
+    @f.get("/webchat")
+    async def webchat_public(request: Request):
+        token = str(request.query_params.get("t") or "")
+        ok, tid, _info = _diag_ctx(token)
+        if not ok or not tid:
+            return HTMLResponse("<h1>Geçersiz veya süresi dolmuş token</h1><p>Erişim engellendi.</p>", status_code=403)
+        pay = _tenant_pay_link()
+        html = f"""<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Canli Cozum Oturumu — {tid}</title>
+<style>body{{font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:820px;margin:36px auto;padding:0 18px}}.card{{border:1px solid #e5e7eb;border-radius:12px;padding:28px;background:#f9fafb}}.btn{{display:inline-block;margin:8px 8px 0 0;padding:14px 26px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:700}}.pay{{background:#059669}}.mono{{font-family:monospace;font-size:12px;color:#6b7280}}</style></head>
+<body><div class="card"><h1>💬 Canlı Çözüm Oturumu (Tek Ekran)</h1><p>Merhaba <strong>{tid}</strong>. Bu oturum HMAC-imzalı token ile yalnızca sizin firmanıza açıldı.</p><p><strong>NDA:</strong> Önceden imzalı gizlilik sözleşmesi — verileriniz izole tutulur.</p><p><strong>SLA:</strong> Hizmet seviyesi taahhüdü ve teslimat kapsamı netleştirilir.</p><p><strong>Fatura:</strong> 5.000 EUR resmi B2B proforma fatura düzenlenir.</p><p><strong>SHA-256:</strong> Teknik kanıt özeti sözleşme paketinde yer alır.</p><a class="btn" href="/chat?sid={token}&amp;t={tid}">🚀 Sohbeti Başlat</a><a class="btn" href="/demo?t={token}">🎯 Demo Simülatörü</a><a class="btn pay" href="{pay}">💳 5.000 EUR Payoneer ile Öde</a><p class="mono" style="margin-top:22px;">tenant_id: {tid} | origin: verified</p></div></body></html>"""
+        return HTMLResponse(html)
+
     @f.get("/demo")
-    async def demo_page(agency: str = "", profit: str = "", clients: str = ""):
+    async def demo_page(agency: str = "", profit: str = "", clients: str = "", t: str = ""):
         # BOLUM 3: ajansa ozel kanitli kar recetesi sayfasi. Rakam HER ZAMAN
         # sunucuda girdilerden uretilir; URL'deki profit yalnizca capraz kontroldur
         # (fark varsa kanonik hesap kazanir) -> form/demo/webchat ayni rakam,
@@ -649,6 +717,19 @@ def _lazy_app():
                 html = _prfb.render_page({}, "")
             except Exception:
                 html = "<!doctype html><html lang='tr'><body><p>Demo hazirlaniyor - <a href='/chat'>canli sohbete gecin</a>.</p></body></html>"
+        # Token'li ziyaret: tenant kimligini demo ekranina ekle (izole kisiye ozel).
+        tok_ok, tid, _info = _diag_ctx(t)
+        if tok_ok and tid:
+            pay = _tenant_pay_link()
+            banner = (
+                f"<div style='background:#d1fae5;border-left:4px solid #10b981;padding:10px 14px;"
+                f"margin-bottom:12px;border-radius:6px;font-size:13px'>"
+                f"<strong>Tenant: {tid}</strong> — bu demo yalnızca sizin firmanıza özeldir. "
+                f"<a href='/diagnostic?t={t}'>Tanışma</a> · "
+                f"<a href='/webchat?t={t}'>Canlı oturum</a> · "
+                f"<a href='{pay}'>5.000 EUR Payoneer ile öde</a></div>"
+            )
+            html = html.replace("<body>", "<body>" + banner, 1) if "<body>" in html else banner + html
         return HTMLResponse(html)
 
     @f.get("/demo/")
@@ -724,9 +805,9 @@ def _lazy_app():
             pass
         try:
             try:
-                reply, _sc = await asyncio.wait_for(_brain_reply(sess, question), timeout=8.0)
+                reply, _sc = await asyncio.wait_for(_brain_reply(sess, question), timeout=90.0)
             except asyncio.TimeoutError:
-                logger.warning("demo-ask beyin zamanasimi (8s) - fallback")
+                logger.warning("demo-ask beyin zamanasimi (45s) - fallback")
                 reply = ""
         except Exception as exc:
             logger.warning("demo-ask beyin hatasi: %s", exc)
@@ -835,6 +916,86 @@ def _lazy_app():
         if not expect or code != expect: return JSONResponse({"ok": False}, status_code=401)
         rows = all_sessions()
         return JSONResponse({"ok": True, "sessions": len(rows), "online": len(_conns), "vips": len([r for r in rows if int(r.get("score") or 0) >= 70])})
+    # --- Patron e-posta ONAYLA / İADE imzalı tek kullanımlık bağlantıları ---
+    def _owner_confirm_html(token: str, action: str) -> str:
+        import html as _h
+        import owner_email as _oe
+        ok, payload, reason = _oe.verify_action_token(token, expected_action=action)
+        if not ok:
+            return ("<!DOCTYPE html><html lang='tr'><head><meta charset='UTF-8'><title>Geçersiz bağlantı</title></head>"
+                    f"<body style='font-family:sans-serif;max-width:640px;margin:40px auto'><h2>❌ Geçersiz veya süresi dolmuş bağlantı</h2>"
+                    f"<p>Neden: {_h.escape(str(reason))}</p></body></html>")
+        if _oe.is_used(str(payload.get("jti") or "")):
+            return ("<!DOCTYPE html><html lang='tr'><head><meta charset='UTF-8'><title>Kullanılmış bağlantı</title></head>"
+                    "<body style='font-family:sans-serif;max-width:640px;margin:40px auto'><h2>⚠️ Bu bağlantı daha önce kullanıldı</h2>"
+                    "<p>Tek kullanımlık bağlantı zaten işlendi. Yeni işlem için yeni e-posta gönderilir.</p></body></html>")
+        label = "✅ ONAYLA — Teslimatı Başlat" if action == "approve" else "🛑 İADE — Teslimatı Durdur"
+        color = "#059669" if action == "approve" else "#dc2626"
+        path = "/owner/approval" if action == "approve" else "/owner/refund"
+        warn = ("Bu onay teslimat işçisini başlatır (fulfillment_ready=True)."
+                if action == "approve" else "Bu iade teslimatı durdurur ve ödemeyi geri alır.")
+        return (
+            "<!DOCTYPE html><html lang='tr'><head><meta charset='UTF-8'><title>Patron Onayı</title></head>"
+            "<body style='font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:640px;margin:40px auto;padding:0 16px'>"
+            f"<h2>{_h.escape(label)}</h2>"
+            f"<p><b>Tenant:</b> {_h.escape(str(payload.get('t') or ''))}<br>"
+            f"<b>Domain:</b> {_h.escape(str(payload.get('d') or '-'))}<br>"
+            f"<b>Chat:</b> {payload.get('c') or '-'}<br>"
+            f"<b>Referans:</b> {_h.escape(str(payload.get('r') or '-'))}<br>"
+            f"<b>Geçerlilik:</b> {_h.escape(_oe._iso(payload.get('exp')))} (tek kullanım)</p>"
+            f"<p style='color:#b45309'><b>{warn}</b></p>"
+            f"<form method='post' action='{path}'>"
+            f"<input type='hidden' name='token' value='{_h.escape(token)}'>"
+            f"<button type='submit' style='padding:14px 28px;background:{color};color:#fff;border:0;border-radius:8px;font-size:16px;font-weight:700;cursor:pointer'>{_h.escape(label)}</button>"
+            "</form></body></html>")
+
+    def _owner_result_html(res: dict) -> str:
+        import html as _h
+        ok = bool(res.get("ok"))
+        title = ("✅ İşlem tamamlandı" if ok else "❌ İşlem uygulanamadı")
+        color = "#059669" if ok else "#dc2626"
+        extra = ""
+        if res.get("action") == "approve" and ok:
+            extra = "<p>Teslimat işçisi başlatıldı (4 çekirdek servis + final rapor). fulfillment_ready=True.</p>"
+        elif res.get("action") == "refund" and ok:
+            extra = "<p>İade uygulandı; teslimat durduruldu (fulfillment_ready=False).</p>"
+        return (
+            "<!DOCTYPE html><html lang='tr'><head><meta charset='UTF-8'><title>Sonuç</title></head>"
+            "<body style='font-family:sans-serif;max-width:640px;margin:40px auto;padding:0 16px'>"
+            f"<h2 style='color:{color}'>{title}</h2>"
+            f"<p><b>Tenant:</b> {_h.escape(str(res.get('tenant_id') or '-'))} | "
+            f"<b>Aksiyon:</b> {_h.escape(str(res.get('action') or '-'))} | "
+            f"<b>Kaynak:</b> {_h.escape(str(res.get('source') or '-'))}</p>"
+            f"<p><b>Neden:</b> {_h.escape(str(res.get('reason') or 'ok'))}</p>{extra}</body></html>")
+
+    async def _owner_post(request: Request, action: str) -> HTMLResponse:
+        import owner_email as _oe
+        try:
+            raw = (await request.body()).decode("utf-8", "replace")
+            body = {k: (v[0] if v else "") for k, v in parse_qs(raw).items()}
+        except Exception:
+            body = {}
+        token = str(body.get("token") or request.query_params.get("token") or "")
+        res = _oe.execute_owner_action(token, expected_action=action, source="signed_link")
+        code = 200 if res.get("ok") else (410 if res.get("reason") in ("already_used", "expired") else 403)
+        return HTMLResponse(_owner_result_html(res), status_code=code)
+
+    @f.get("/owner/approval")
+    async def owner_approval_page(token: str = ""):
+        return HTMLResponse(_owner_confirm_html(token, "approve"))
+
+    @f.post("/owner/approval")
+    async def owner_approval_submit(request: Request):
+        return await _owner_post(request, "approve")
+
+    @f.get("/owner/refund")
+    async def owner_refund_page(token: str = ""):
+        return HTMLResponse(_owner_confirm_html(token, "refund"))
+
+    @f.post("/owner/refund")
+    async def owner_refund_submit(request: Request):
+        return await _owner_post(request, "refund")
+
     app = f; return f
 # __PART5B__ ws
 def _reg_ws(f):
@@ -1012,10 +1173,13 @@ async def _worker_loop(idx, queue):
                     await asyncio.to_thread(
                         notify_admin,
                         (f"ODEME ISTEGI (webchat) {who} skor={sc}"
+                         f" | tenant={str(s2.get('tenant_id') or s2.get('profile_key') or sid)}"
                          f" | {'link GONDERILDI' if link else 'LINK YOK - PAYONEER_LINK kontrol'}"
                          f"{_kar}"
                          f" | talep={(text or '')[:160]}"
-                         f" | oturum={webchat_url(sid)}"),
+                         f" | oturum={webchat_url(sid)}"
+                         f" | ONAY BEKLENIYOR: odeme teyidi + teslimat icin /onayla "
+                         f"{str(s2.get('tenant_id') or s2.get('profile_key') or sid)}"),
                         high_priority=True)
                     put_session(sid, payment_notified=True, vip_notified=True,
                                 payment_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
@@ -1172,6 +1336,22 @@ def _ensure_runtime():
         _tasks.append(loop.create_task(_drip_loop()))
         _tasks.append(loop.create_task(_digest_loop()))
         _tasks.append(loop.create_task(_hb_loop()))
+    # OLLAMA ISITMA: qwen2.5:3b ilk demo-ask/cagrida soguktan 45s bekliyordu.
+    # Startup'ta tek bir kisa uretim ile model RAM'e alinir -> ilk yanit <5s.
+    try:
+        def _warm_ollama() -> None:
+            try:
+                import ollama_client as _oc
+                fn = getattr(_oc, "chat_webchat", None) or getattr(_oc, "chat", None)
+                if callable(fn):
+                    fn([{"role": "user", "content": "hazir misin? tek kelime."}],
+                       max_tokens=4, timeout=120.0)
+                    logger.info("ollama hizli model isitildi (warm)")
+            except Exception as _we:
+                logger.warning("ollama warmup atlandi: %s", _we)
+        _th.Thread(target=_warm_ollama, name="ollama-warm", daemon=True).start()
+    except Exception:
+        pass
 try:
     from fastapi import FastAPI as _FA  # type: ignore
     _lazy_app()

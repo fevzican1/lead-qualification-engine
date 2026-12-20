@@ -78,18 +78,28 @@ def wait_until_up(*, seconds: int = 90) -> None:
     raise RuntimeError(f"Ollama did not become ready at {config.OLLAMA_HOST}")
 
 
-def ensure_model(model: Optional[str] = None) -> None:
-    """Make sure the daemon is up and `model` is pulled locally."""
-    model = knowledge.enforce_model(model or config.OLLAMA_MODEL)
+def ensure_model(model: Optional[str] = None) -> str:
+    """Make sure the daemon is up and a usable model is ready; returns actual model.
+
+    İstenen model diskte yoksa (örn. sadece qwen2.5:3b indirilmişken 7b
+    istenirse) "model yok" hatası yerine diskteki hazır qwen/küçük modele
+    düşer. Hiç model yoksa ModelNotFound yükseltir.
+    """
+    requested = knowledge.enforce_model(model or config.OLLAMA_MODEL)
     if not ping():
         _start_daemon()
         wait_until_up()
     names = list_models()
-    if any(model == name or name.startswith(model) or model in name for name in names):
-        return
-    # Model diskte YOK. Indirmeye calismak yerine zincirin diger
-    # adimina gec (fail-fast): 404 x3 x 180sn bekleme = donma.
-    raise ModelNotFound(f"ollama model diskte yok: {model}")
+    for name in names:
+        if requested == name or name.startswith(requested) or requested in name:
+            return name
+    if not names:
+        raise ModelNotFound(f"ollama model diskte yok: {requested} (hic model yok)")
+    small = _present_small_model() or ""
+    fallback = small or (names[0] if names else requested)
+    logger.warning("Ollama modeli '%s' diskte yok — mevcut model '%s' kullaniliyor",
+                   requested, fallback)
+    return fallback
 
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.I | re.S)
@@ -208,9 +218,9 @@ def chat(
     max_tokens: int = 280,
     timeout: float = 180.0,
 ) -> str:
-    ensure_model(model)
+    resolved = ensure_model(model)
     payload: dict[str, Any] = {
-        "model": model or config.OLLAMA_MODEL,
+        "model": resolved,
         "messages": list(messages),
         "stream": False,
         "think": False,
@@ -256,12 +266,13 @@ def generate(
     max_tokens: int = 120,
     timeout: float = 240.0,
 ) -> str:
-    ensure_model(model)
+    resolved = ensure_model(model)
     payload: dict[str, Any] = {
-        "model": model or config.OLLAMA_MODEL,
+        "model": resolved,
         "prompt": prompt,
         "stream": False,
         "think": False,
+        "keep_alive": keep_alive(),
         "options": {
             "temperature": temperature,
             "num_predict": max_tokens,

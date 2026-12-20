@@ -63,7 +63,7 @@ TRANCO_URL = os.getenv(
 CRT_URL_TEMPLATE = os.getenv(
     "LOCAL_FUEL_CRT_URL", "https://crt.sh/?q=%25.{suffix}&output=json"
 )
-CRT_SUFFIXES = ("com.tr", "com", "co", "io", "net", "co.uk", "de", "nl")
+CRT_SUFFIXES = ("com", "co", "io", "net", "co.uk", "de", "nl")
 
 DEFAULT_SOURCES = "tranco,cc,seeds"
 DEFAULT_DAILY_GETS = 40
@@ -159,6 +159,9 @@ def _tld_ok(host: str, profile: str) -> bool:
     profile = (profile or "all").lower()
     if profile == "tr":
         return host.endswith(".tr")
+    # Outreach TR HARIC: "tr" profili disindaki hicbir profil .tr domaini almaz.
+    if host.endswith(".tr"):
+        return False
     if profile == "eu":
         return host.endswith(EU_TLDS)
     return True
@@ -460,10 +463,19 @@ def collect(*, per_source: int = DEFAULT_PER_SOURCE, profile: str = "all",
                 stats["sources"][name] = {"skipped": "unknown_source"}
                 continue
             try:
-                found = fetcher(per_source, profile=profile, rng=rng,
-                                allow_network=allow_network)
-            except TypeError:  # dar imzalı fetcher (uyumluluk)
-                found = fetcher(per_source)
+                # Imza-duyarli cagri: fetcher hangi kwarg'i kabul ediyorsa yalnizca
+                # onu gecir. (Eski TypeError fallback'i allow_network=False'u
+                # dusurup dry-run/self-test'te gercek aga cikiyordu.)
+                import inspect as _inspect
+                params = _inspect.signature(fetcher).parameters
+                call_kwargs: dict[str, Any] = {}
+                if "profile" in params:
+                    call_kwargs["profile"] = profile
+                if "rng" in params:
+                    call_kwargs["rng"] = rng
+                if "allow_network" in params:
+                    call_kwargs["allow_network"] = allow_network
+                found = fetcher(per_source, **call_kwargs)
             except Exception as exc:  # noqa: BLE001
                 logger.info("local_fuel kaynak hatası %s: %s", name, str(exc)[:120])
                 found = []
@@ -534,7 +546,7 @@ def run_batch(**kwargs: Any) -> dict[str, Any]:
     dry_run = bool(kwargs.get("dry_run", False))
     allow_network = bool(kwargs.get("allow_network", not dry_run)) and not dry_run
     per_source = int(kwargs.get("per_source") or DEFAULT_PER_SOURCE)
-    profile = str(kwargs.get("profile") or os.getenv("LOCAL_FUEL_PROFILE", "all") or "all")
+    profile = str(kwargs.get("profile") or os.getenv("LOCAL_FUEL_PROFILE", "global") or "global")
     prime = int(kwargs.get("prime", DEFAULT_PRIME) or 0)
     direct_rows = kwargs.get("rows")
     collector = kwargs.get("collector")

@@ -1,0 +1,160 @@
+           ^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/flood_guard.py", line 388, in guarded
+    return await original(endpoint, data, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 691, in _post
+    return await self._do_post(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_extbot.py", line 362, in _do_post
+    return await super()._do_post(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 720, in _do_post
+    result = await request.post(
+             ^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/request/_baserequest.py", line 202, in post
+    result = await self._request_wrapper(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/request/_baserequest.py", line 369, in _request_wrapper
+    raise RetryAfter(retry_after)
+telegram.error.RetryAfter: Flood control exceeded. Retry in 83040 seconds
+2026-12-19 15:11:21,805 INFO __main__: Polling AKTİF: @Devsolve1bot
+2026-12-19 15:11:21,806 ERROR __main__: Telegram error: Can't parse entities: can't find end of the entity starting at byte offset 105
+Traceback (most recent call last):
+  File "/opt/devsolve/telegram_sales_bot.py", line 1029, in cmd_onayla
+    result = orchestrator.approve_delivery(tenant_id, chat_id=chat_id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'function' object has no attribute 'approve_delivery'
+During handling of the above exception, another exception occurred:
+Traceback (most recent call last):
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_application.py", line 1343, in process_update
+    await coroutine
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_handlers/basehandler.py", line 158, in handle_update
+    return await self.callback(update, context)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/telegram_sales_bot.py", line 1032, in cmd_onayla
+    await update.message.reply_text(
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_message.py", line 1794, in reply_text
+    return await self.get_bot().send_message(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_extbot.py", line 2977, in send_message
+    return await super().send_message(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 1091, in send_message
+    return await self._send_message(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_extbot.py", line 618, in _send_message
+    result = await super()._send_message(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 803, in _send_message
+    result = await self._post(
+             ^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 691, in _post
+    return await self._do_post(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_extbot.py", line 362, in _do_post
+    return await super()._do_post(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 720, in _do_post
+    result = await request.post(
+             ^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/request/_baserequest.py", line 202, in post
+    result = await self._request_wrapper(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/request/_baserequest.py", line 383, in _request_wrapper
+    raise BadRequest(message)
+telegram.error.BadRequest: Can't parse entities: can't find end of the entity starting at byte offset 105
+2026-12-19 15:11:21,816 ERROR __main__: approve_delivery hata tenant=tenant_e2e_07
+Traceback (most recent call last):
+  File "/opt/devsolve/telegram_sales_bot.py", line 1029, in cmd_onayla
+    result = orchestrator.approve_delivery(tenant_id, chat_id=chat_id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'function' object has no attribute 'approve_delivery'
+2026-12-19 15:11:21,821 ERROR __main__: polling start failed for @Devsolve3_bot
+Traceback (most recent call last):
+  File "/opt/devsolve/telegram_sales_bot.py", line 1924, in _sync_pool_polling
+    await _start_polling(app, uname)
+  File "/opt/devsolve/telegram_sales_bot.py", line 1883, in _start_polling
+    await app.updater.start_polling(
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_updater.py", line 314, in start_polling
+    raise RuntimeError("This Updater is already running!")
+RuntimeError: This Updater is already running!
+2026-12-19 15:11:21,835 ERROR __main__: Telegram error: Can't parse entities: can't find end of the entity starting at byte offset 111
+Traceback (most recent call last):
+  File "/opt/devsolve/telegram_sales_bot.py", line 1029, in cmd_onayla
+    result = orchestrator.approve_delivery(tenant_id, chat_id=chat_id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'function' object has no attribute 'approve_delivery'
+During handling of the above exception, another exception occurred:
+Traceback (most recent call last):
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_application.py", line 1343, in process_update
+    await coroutine
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_handlers/basehandler.py", line 158, in handle_update
+    return await self.callback(update, context)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/telegram_sales_bot.py", line 1032, in cmd_onayla
+    await update.message.reply_text(
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_message.py", line 1794, in reply_text
+    return await self.get_bot().send_message(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_extbot.py", line 2977, in send_message
+    return await super().send_message(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 1091, in send_message
+    return await self._send_message(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_extbot.py", line 618, in _send_message
+    result = await super()._send_message(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 803, in _send_message
+    result = await self._post(
+             ^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 691, in _post
+    return await self._do_post(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_extbot.py", line 362, in _do_post
+    return await super()._do_post(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 720, in _do_post
+    result = await request.post(
+             ^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/request/_baserequest.py", line 202, in post
+    result = await self._request_wrapper(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/request/_baserequest.py", line 383, in _request_wrapper
+    raise BadRequest(message)
+telegram.error.BadRequest: Can't parse entities: can't find end of the entity starting at byte offset 111
+2026-12-19 15:11:21,872 WARNING flood_guard: FLOOD GATE: 83040 sn Telegram cezasi — giden mesajlar duraklatildi
+2026-12-19 15:11:21,875 WARNING bot_registry: Bot havuzu: @Devsolve3_bot PASSIVE (FLOOD_WAIT 83040s)
+2026-12-19 15:11:21,875 ERROR __main__: Public identity apply failed — bot may still show old name
+Traceback (most recent call last):
+  File "/opt/devsolve/telegram_sales_bot.py", line 1942, in _apply_public_identity
+    await bot.set_my_name(display)
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_extbot.py", line 4037, in set_my_name
+    return await super().set_my_name(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 9199, in set_my_name
+    return await self._post(
+           ^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/flood_guard.py", line 388, in guarded
+    return await original(endpoint, data, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 691, in _post
+    return await self._do_post(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/ext/_extbot.py", line 362, in _do_post
+    return await super()._do_post(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/_bot.py", line 720, in _do_post
+    result = await request.post(
+             ^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/request/_baserequest.py", line 202, in post
+    result = await self._request_wrapper(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/devsolve/.venv/lib/python3.12/site-packages/telegram/request/_baserequest.py", line 369, in _request_wrapper
+    raise RetryAfter(retry_after)
+telegram.error.RetryAfter: Flood control exceeded. Retry in 83040 seconds
+2026-12-19 15:11:21,876 INFO __main__: Polling AKTİF: @Devsolve3_bot
+2026-12-19 15:11:21,876 INFO __main__: Sales bot pool live: 3 bot(s) — B2B_SalesAssistant_Bot, @Devsolve1bot, @Devsolve3_bot
+2026-12-19 15:11:31,877 INFO __main__: Polling DURDURULDU: @B2B_SalesAssistant_Bot — ZERO-TOUCH PASSIVE (cooldown bitene dek tek istek yok)
+2026-12-19 15:11:31,931 INFO __main__: Polling DURDURULDU: @Devsolve1bot — ZERO-TOUCH PASSIVE (cooldown bitene dek tek istek yok)
+2026-12-19 15:11:31,998 INFO __main__: Polling DURDURULDU: @Devsolve3_bot — ZERO-TOUCH PASSIVE (cooldown bitene dek tek istek yok)

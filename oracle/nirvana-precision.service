@@ -1,0 +1,17 @@
+[Unit]
+Description=Nirvana precision outbound — gunluk 100 yuksek niyetli hedef (gercek olcum + kanit + 100 kota)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/devsolve
+EnvironmentFile=-/opt/devsolve/.env
+ExecStart=/opt/devsolve/.venv/bin/python -m nirvana.precision_outbound
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1800
+MemoryHigh=512M
+MemoryMax=768M
+CPUQuota=50%
+TasksMax=32

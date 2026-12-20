@@ -66,7 +66,15 @@ def build_target(
         gap_notes=list(analysis.get("gaps") or [])[:12],
     )
     # MUSTERI HATTI: web sohbet (Oracle VM) linki; yoksa gecis donemi t.me.
-    link = config.customer_chat_link(token)
+    # Precision outbound ile secilen firmaya kisisellestirilmis diagnostic
+    # linki (HMAC token + tenant) verilir; yoksa standart webchat linki.
+    link = ""
+    try:
+        from nirvana import precision_outbound as _po
+        link = _po.link_for_url(url) or _po.link_for_url(host)
+    except Exception:
+        link = ""
+    link = link or config.customer_chat_link(token)
     subject, body = telegram_handoff.form_copy(
         host=host,
         hints=hints,

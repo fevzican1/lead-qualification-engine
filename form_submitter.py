@@ -360,7 +360,9 @@ def submit_lead(
             chromium.close()
             # KURAL 2 — KULLAN-AT: deneme bitti (başarılı/başarısız) → artıkları
             # da pkill ile imha et; bir sonraki deneme taze Chromium ile başlar.
-            browser.purge_chromium()
+            # Aktif Playwright surucusunu oldurme (kendi with sync_playwright
+            # blogumuzun kapanisi bozulur) — yalnizca tarayici surecleri.
+            browser.purge_chromium(include_driver=False)
 
 
 def submit_leads(

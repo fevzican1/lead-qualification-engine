@@ -1,0 +1,12 @@
+[Unit]
+Description=Nirvana precision outbound — gunluk 100 hedef (4 saatte bir; gunluk kota atomik)
+
+[Timer]
+OnCalendar=*-*-* 07/4:20:00 UTC
+Persistent=true
+RandomizedDelaySec=120
+AccuracySec=60s
+Unit=nirvana-precision.service
+
+[Install]
+WantedBy=timers.target

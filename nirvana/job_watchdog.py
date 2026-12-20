@@ -320,19 +320,52 @@ def _run(cmd: list[str], *, timeout: float = 30, cmd_fn: Any = None) -> dict[str
 
 
 def kill_chromium(*, cmd_fn: Any = None) -> dict[str, Any]:
-    """Chromium kilidi: 5 dk form yok → tarayıcı + SÜRÜCÜ süreçlerini -9 ile indir.
+    """Chromium kilidi: YALNIZ sahipsiz (ppid=1) zombi chromium/sürücü süreçleri.
 
-    Canlı arıza 2026-10-05: ``pkill -f chromium`` yalnızca tarayıcı kromunu
-    öldürdü; Playwright'ın node sürücüsü hayatta kaldığı için ``submit_lead``
-    içindeki takılmış sync çağrısı hiç dönmedi (37 dk) ve sayaç dondu. Sürücü
-    ölünce pipe kapanır, çağrı hata fırlatır, tur taze lead ile devam eder.
-    """
-    last = _run(["pkill", "-9", "-f", "chromium"], timeout=15, cmd_fn=cmd_fn)
-    _run(["pkill", "-9", "-f", "chrome_crashpad"], timeout=15, cmd_fn=cmd_fn)
-    driver = _run(["pkill", "-9", "-f", "run-driver"], timeout=15, cmd_fn=cmd_fn)
-    if driver.get("ok") and not last.get("ok"):
-        return driver
-    return last
+    Canlı arıza 2026-12-19: ``pkill -9 -f chromium`` + ``pkill -9 -f run-driver``
+    komutları AKTİF pipeline'ın kendi ağacındaki legit tarayıcıyı ve Playwright
+    sürücüsünü de öldürüyordu. Form sayacı 5 dk ilerlemeyince (ör. 0 form, hedef
+    133) bekçi her turda uçuştaki form turunu ortasından kesiyor; sonuç "Connection
+    closed while reading from the driver" + günlük 0 ulaşım kilitli kalıyordu.
+
+    Yeni kural: yalnızca ppid=1 (çökmüş eski oturumlardan terk edilmiş) zombiler
+    temizlenir. Aktif pipeline ağacındaki (ppid != 1) tarayıcı/sürücü ASLA öldürülmez;
+    gerçek kilitlenmeyi zaten auto_runner'ın 30s hard-wall + PIPELINE_RUN_TIMEOUT
+    bekçisi kesinleştirir. ``cmd_fn`` enjeksiyonu testler için eski pkill davranışını
+    korur (deterministik komut yakalama)."""
+    if cmd_fn is not None:
+        last = _run(["pkill", "-9", "-f", "chromium"], timeout=15, cmd_fn=cmd_fn)
+        _run(["pkill", "-9", "-f", "chrome_crashpad"], timeout=15, cmd_fn=cmd_fn)
+        driver = _run(["pkill", "-9", "-f", "run-driver"], timeout=15, cmd_fn=cmd_fn)
+        if driver.get("ok") and not last.get("ok"):
+            return driver
+        return last
+    if os.name != "posix":
+        return {"ok": False, "skipped": "posix-disi ortam"}
+    killed = 0
+    try:
+        proc = subprocess.run(
+            ["ps", "-eo", "pid=,ppid=,args="],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        for line in (proc.stdout or "").splitlines():
+            parts = line.strip().split(None, 2)
+            if len(parts) < 3:
+                continue
+            pid_s, ppid_s, args = parts
+            if not pid_s.isdigit() or not ppid_s.isdigit():
+                continue
+            if int(ppid_s) != 1:
+                continue  # aktif ağaçta yaşıyor; uçuştaki iş kesilmez
+            low = args.lower()
+            is_driver = "playwright" in low and "run-driver" in low
+            if "chromium" in low or "chrome_crashpad" in low or is_driver:
+                if _kill_pid(int(pid_s)):
+                    killed += 1
+        return {"ok": True, "code": 0, "out": f"zombi chromium/surucu: {killed}",
+                "killed": killed}
+    except Exception as exc:  # noqa: BLE001 — müdahale hatası bekçiyi düşürmez
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:160]}
 
 
 def _port_clear_candidates(port: int) -> list[list[str]]:

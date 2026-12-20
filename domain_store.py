@@ -559,6 +559,41 @@ def prune_enterprise_queue() -> int:
     return dropped
 
 
+def _turkey_blocked(url: str, text: str = "") -> bool:
+    """TR domainlerini kaynağında engelle (Outreach TR hariç) — kuyruğa hiç girmesin."""
+    try:
+        from core import premium_markets as _pm
+        return bool(_pm.is_turkey(str(url or ""), str(text or "")))
+    except Exception:  # noqa: BLE001 — premium_markets yoksa fail-open
+        return False
+
+
+def purge_turkey() -> int:
+    """Kuyruktaki TR domainlerini temizle + processed olarak işaretle (kalıcı hariç tutma)."""
+    data = _queue()
+    urls = data.get("urls") or []
+    keep: list[dict[str, Any]] = []
+    dropped = 0
+    for item in urls:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "")
+        if _turkey_blocked(url):
+            dropped += 1
+            try:
+                mark(url, "skipped_tr_excluded", source="purge_turkey")
+            except Exception:  # noqa: BLE001
+                pass
+        else:
+            keep.append(item)
+    if dropped:
+        data["urls"] = keep
+        data["updated_at"] = utc_now()
+        _save_json(QUEUE_PATH, data)
+        logger.info("Purged %s TR host(s) from queue", dropped)
+    return dropped
+
+
 def enqueue(
     url: str,
     *,
@@ -568,6 +603,8 @@ def enqueue(
     form_verified: bool | None = None,
 ) -> bool:
     url = origin_url(url)
+    if _turkey_blocked(url):
+        return False
     if not url or is_processed(url) or is_enterprise(url) or is_noise(url):
         return False
     if optout.is_url_opted_out(url):
@@ -616,6 +653,86 @@ def enqueue(
     data["urls"].append(row)
     data["updated_at"] = utc_now()
     _save_json(QUEUE_PATH, data)
+    return True
+
+
+def force_enqueue(
+    url: str,
+    *,
+    source: str = "precision_outbound",
+    easy_score: int = 95,
+    authorized_contact: bool = True,
+    form_verified: bool = True,
+) -> bool:
+    """Precision 100 hedeflerini form hattina ZORLA alir (gercek ulasim).
+
+    Standart enqueue is_processed() true olan (daha once denenmis ama form
+    GONDERILEMEMIS) hedefleri atlar; bu yuzden secilen 100 hedef kuyruga hic
+    girmiyor ve 'ulasilan 0' kaliyordu. Bu fonksiyon:
+      * onayli gonderim (submitted/submitted_confirmed) varmis -> False (mukerrer yok)
+      * aksi halde processed kaydini temizler, kuyruk satirini yuksek oncelikle
+        gunceller/ekler -> True (pipeline bu turda gonderir).
+    """
+    raw = origin_url(url)
+    if _turkey_blocked(raw):
+        return False
+    if not raw or is_enterprise(raw) or is_noise(raw) or optout.is_url_opted_out(raw):
+        return False
+    host = host_of(raw)
+    if not host:
+        return False
+    confirmed = {"submitted", "submitted_confirmed"}
+    data = _processed()
+    domains = data.get("domains") or {}
+    row = domains.get(host)
+    if isinstance(row, dict) and str(row.get("status") or "") in confirmed:
+        return False  # bugun/zaten ulasildi
+    if isinstance(row, dict):
+        domains.pop(host, None)
+        data["domains"] = domains
+        data["updated_at"] = utc_now()
+        _save_json(PROCESSED_PATH, data)
+    await_data = _queue()
+    urls = await_data.get("urls") or []
+    for item in urls:
+        if isinstance(item, dict) and host_of(str(item.get("url") or "")) == host:
+            item["easy_score"] = max(int(item.get("easy_score") or 0), int(easy_score))
+            item["authorized_contact"] = bool(authorized_contact)
+            item["form_verified"] = bool(form_verified)
+            item["source"] = source
+            item["precision"] = True
+            item["requeued_at"] = utc_now()
+            await_data["updated_at"] = utc_now()
+            _save_json(QUEUE_PATH, await_data)
+            return True
+    # Kuyruk tavani doluysa en dusuk skorlu (precision olmayan) satiri tahliye et.
+    if len(urls) >= _queue_cap():
+        victim_i = -1
+        victim_score = 10 ** 9
+        for idx, item in enumerate(urls):
+            if not isinstance(item, dict) or item.get("precision") is True:
+                continue
+            sc = int(item.get("easy_score") or 0)
+            if sc < victim_score:
+                victim_score = sc
+                victim_i = idx
+        if victim_i >= 0:
+            urls.pop(victim_i)
+        else:
+            logger.warning("precision force_enqueue: kuyruk tavani dolu ve tahliye edilecek satir yok")
+    await_data.setdefault("urls", []).append({
+        "url": raw,
+        "source": source,
+        "authorized_contact": bool(authorized_contact),
+        "form_verified": bool(form_verified),
+        "queued_at": utc_now(),
+        "requeued_at": utc_now(),
+        "precision": True,
+        "fails": 0,
+        "easy_score": int(easy_score),
+    })
+    await_data["updated_at"] = utc_now()
+    _save_json(QUEUE_PATH, await_data)
     return True
 
 
@@ -761,6 +878,7 @@ def pending_rows(*, limit: int = 40, min_easy: int = 0, max_easy: int | None = N
             "easy_score": int(item.get("easy_score") or 0),
             "authorized_contact": bool(item.get("authorized_contact")),
             "form_verified": bool(item.get("form_verified")),
+            "precision": bool(item.get("precision")),
             "next_try": item.get("next_try"),
             "defer_reason": item.get("defer_reason"),
         }

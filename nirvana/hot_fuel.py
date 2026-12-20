@@ -19,6 +19,7 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Iterable
+from urllib.parse import urlparse
 
 import config
 
@@ -125,6 +126,14 @@ def push(rows: Iterable[dict[str, Any]], *, source: str = "feed") -> int:
         url = str(row.get("url") or "").strip()
         if not url.lower().startswith("http"):
             continue
+        # Outreach TR HARIC: .tr domainleri yakıt rezervuarına hiç girmesin.
+        if str(row.get("host") or "").strip().endswith(".tr"):
+            continue
+        try:
+            if (urlparse(str(url) or "").hostname or "").endswith(".tr"):
+                continue
+        except Exception:  # noqa: BLE001
+            pass
         score = int(row.get("easy_score") or row.get("score") or 0)
         if score and score < FEED_MIN_SCORE:
             continue

@@ -13,6 +13,64 @@ import telegram_handoff
 logger = logging.getLogger(__name__)
 
 
+def ingest_results(payload: dict[str, Any]) -> dict[str, int]:
+    """GitHub Actions form-worker'dan gelen SUBMITTED lead'leri Oracle'a yaz.
+
+    Oracle bu sonuçları `leads.json` + `domain_store.processed` içine birleştirir;
+    böylece `knowledge.submit_counts()` ve `precision.status()` gerçek görür.
+    Taşıma sonrası form gönderimi GitHub'da, TEK doğruluk kaynağı Oracle'da kalır.
+    """
+    import time
+
+    import config
+
+    rows = [r for r in (payload.get("leads") or []) if isinstance(r, dict)]
+    if not rows:
+        return {"merged": 0, "submitted": 0}
+
+    leads_path = config.LEADS_PATH
+    leads: list[dict[str, Any]] = []
+    try:
+        data = __import__("json").loads(leads_path.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            leads = data
+    except Exception:
+        leads = []
+
+    by_url = {str(r.get("url") or "").rstrip("/").lower(): r for r in leads if isinstance(r, dict)}
+    merged = 0
+    submitted = 0
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    for row in rows:
+        url = str(row.get("url") or "").strip()
+        if not url.startswith("http"):
+            continue
+        key = url.rstrip("/").lower()
+        row = dict(row)
+        row.setdefault("updated_at", now)
+        row.setdefault("submitted_at", now)
+        status = str(row.get("status") or "submitted")
+        if status in ("submitted", "submitted_confirmed"):
+            row["status"] = status
+            submitted += 1
+        if key in by_url:
+            by_url[key].update(row)
+        else:
+            leads.append(row)
+            by_url[key] = row
+        try:
+            domain_store.mark(url, status, source="github-form-worker")
+        except Exception:
+            pass
+        merged += 1
+
+    tmp = leads_path.with_suffix(".tmp")
+    tmp.write_text(__import__("json").dumps(leads, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(leads_path)
+    logger.info("github form-worker results merged=%s submitted=%s", merged, submitted)
+    return {"merged": merged, "submitted": submitted}
+
+
 def ingest_batch(payload: dict[str, Any]) -> dict[str, int]:
     rows = [row for row in (payload.get("targets") or []) if isinstance(row, dict)]
     if not rows:

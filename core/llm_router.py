@@ -22,8 +22,8 @@ from __future__ import annotations
 import asyncio, logging, os, re, time
 from typing import Any
 logger = logging.getLogger(__name__)
-FAST_TIMEOUT_S = float(os.getenv("LLM_FAST_TIMEOUT_S", "1.5") or 1.5)
-TOTAL_TIMEOUT_S = float(os.getenv("LLM_TOTAL_TIMEOUT_S", "6.0") or 6.0)
+FAST_TIMEOUT_S = float(os.getenv("LLM_FAST_TIMEOUT_S", "25") or 25)
+TOTAL_TIMEOUT_S = float(os.getenv("LLM_TOTAL_TIMEOUT_S", "60") or 60)
 # Sunucuyu koruyan guvenli ayar: en fazla 5 eszamanli LLM cagrisi.
 try:
     _cap = int(os.getenv("LLM_MAX_CONCURRENCY", "5") or 5)

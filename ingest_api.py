@@ -87,6 +87,9 @@ class IngestHandler(BaseHTTPRequestHandler):
         if route == "/api/v1/payment-approval":
             self._payment_approval()
             return
+        if route == "/api/v1/ingest/results":
+            self._ingest_results()
+            return
         if route != "/api/v1/ingest":
             self._json(404, {"error": "not_found"})
             return
@@ -138,6 +141,30 @@ class IngestHandler(BaseHTTPRequestHandler):
             return
         self._json(200, result)
 
+    def _ingest_results(self) -> None:
+        """GitHub form-worker'dan gelen SUBMITTED lead sonuçlarını Oracle'a yaz."""
+        if not _token_ok(self.headers.get("Authorization")):
+            self._json(401, {"error": "unauthorized"})
+            return
+        length = int(self.headers.get("Content-Length") or "0")
+        if length <= 0 or length > 5_000_000:
+            self._json(400, {"error": "invalid_body_size"})
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+        except json.JSONDecodeError:
+            self._json(400, {"error": "invalid_json"})
+            return
+        if not isinstance(payload, dict):
+            self._json(400, {"error": "invalid_payload"})
+            return
+        try:
+            stats = optimized_ingest.ingest_results(payload)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Ingest results failed")
+            self._json(500, {"error": "ingest_failed", "detail": str(exc)[:200]})
+            return
+        self._json(200, {"ok": True, **stats})
 
 
 def main() -> int:

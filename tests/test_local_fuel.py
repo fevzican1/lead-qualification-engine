@@ -109,6 +109,32 @@ def test_local_fuel_self_test_ok(tmp_path, monkeypatch, capsys):
     assert "LOCAL_FUEL SELF-TEST OK" in capsys.readouterr().out
 
 
+def test_local_fuel_dry_run_never_hits_network(tmp_path, monkeypatch):
+    """--self-test / dry_run: allow_network=False TUM kaynaklara ulasmali (ag YOK).
+
+    Regresyon: cc_rows 'rng' kwarg'ini kabul etmedigi icin TypeError fallback'i
+    allow_network=False'u dusurup gercek aga cikiyor ve kurulumu kilitliyordu.
+    """
+    _isolate(tmp_path, monkeypatch)
+    seen: dict[str, object] = {}
+
+    def _tranco(limit, *, profile="all", rng=None, allow_network=True):
+        seen["tranco"] = allow_network
+        return []
+
+    def _cc(limit, *, profile="all", deadline_s=120.0, allow_network=True):
+        seen["cc"] = allow_network
+        return []
+
+    monkeypatch.setattr(local_fuel, "FETCHERS", {"tranco": _tranco, "cc": _cc})
+    monkeypatch.setattr(local_fuel, "sources", lambda: ["tranco", "cc", "seeds"])
+    monkeypatch.setattr(local_fuel, "seed_rows", lambda *a, **kw: [])
+    result = local_fuel.run_batch(dry_run=True)
+    assert seen == {"tranco": False, "cc": False}, seen
+    assert result.get("processed") == 0 or result.get("added", 0) == 0
+
+
+
 def test_job_watchdog_red_when_work_stopped(tmp_path, monkeypatch):
     _isolate(tmp_path, monkeypatch)
     monkeypatch.setattr(domain_store, "queue_depth", lambda: 0)

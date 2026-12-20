@@ -40,13 +40,27 @@ def _load_state() -> dict[str, Any]:
 
 
 def _save_state(state: dict[str, Any]) -> None:
-    try:
-        p = state_path(STATE_NAME)
-        tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(p)
-    except OSError:
-        pass
+    """Atomik yaz + kisa retry. Windows'ta antivirus/indexer gecici kilit
+    acabiliyor; tek denemede sessiz kayip kotayi +1/-1 kaydiriyordu
+    (100 kota testi 101/99 verebiliyordu). Benzersiz tmp + os.replace + retry."""
+    import time as _time
+
+    p = state_path(STATE_NAME)
+    last_exc: Exception | None = None
+    for attempt in range(5):
+        tmp = p.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            tmp.replace(p)
+            return
+        except OSError as exc:
+            last_exc = exc
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            _time.sleep(0.02 * (attempt + 1))
+    logger.warning("daily_quota yazilamadi: %s", last_exc)
 
 
 def daily_count(tenant_id: str | None = None) -> int:

@@ -953,41 +953,35 @@ async def cmd_verifypayment(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
 
 async def cmd_iade(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Musteri iade talebi: /iade CHATID"""
+    """İade talebi -> patrona imzalı tek kullanımlık İADE e-postası (mutasyon YOK)."""
     if not _financial_owner(update):
         return
     try:
+        import asyncio
+        import owner_email
         chat = context.args[0] if context.args else None
         if not chat:
             await update.message.reply_text(
                 "Kullanım: /iade CHATID\n"
-                "Müşteri iade talebini başlatır. Patron onayı istenecektir."
+                "Patrona imzalı tek kullanımlık İADE e-postası gönderilir; teslimat yalnızca "
+                "patron e-postadaki bağlantıyı tıklayınca veya İADE yanıtı verince durur."
             )
             return
         chat_id = int(chat)
-        from nirvana.telegram_sessions import is_refunded, mark_refund
-        if is_refunded(chat_id):
-            await update.message.reply_text("Bu chat zaten iade edilmis.")
-            return
-        telegram_sessions.mark_refund(chat_id)
-        row = telegram_sessions._row(chat_id)
-        who = str(row.get("company") or row.get("host") or "—")
-        import asyncio
-        import owner_notify
-        asyncio.to_thread(
-            owner_notify.send,
-            "🛑 İDADE TALİPİ\n"
-            "💰 Tutar: 5.000 EUR\n"
-            f"🌐 Müşteri: {who}\n"
-            "⚙️ Durum: Müşteri iade talebini verdi — teslimat durduruldu."
-        )
+        res = await asyncio.to_thread(
+            owner_email.request_refund_email, chat_id, requested_by="telegram_command")
+        sent = bool(res.get("sent"))
         await update.message.reply_text(
-            "🛑 İade talebi başlatıldı.\n"
-            "Patrona Telegram üzerinden bildirim gönderildi.\n"
-            "Teslimat işçisi durduruldu."
+            "🛑 İADE TALEBİ — patron e-postasına imzalı tek kullanımlık İADE bağlantısı gönderildi.\n"
+            f"📧 Alıcı: {res.get('to') or getattr(config, 'OWNER_EMAIL', '')}\n"
+            f"🏢 Tenant: {res.get('tenant_id', '-')} | Domain: {res.get('domain', '-')}\n"
+            "Teslimat yalnızca patron e-postadaki İADE bağlantısını tıklayınca veya İADE yanıtı verince durdurulur.\n"
+            f"E-posta iletimi: {'gönderildi' if sent else 'gönderilemedi (' + str(res.get('detail') or 'transport yok') + ')'}"
         )
     except (ValueError, TypeError, Exception) as exc:
         await update.message.reply_text("Hata: " + str(exc)[:200])
+
+
 async def cmd_approvecontract(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not _financial_owner(update):
         return
@@ -1002,11 +996,10 @@ async def cmd_approvecontract(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 
 async def cmd_onayla(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Patron ödeme onayıyla teslimat işçisini başlatır.
+    """Onay komutu teslimatı BAŞLATMAZ; yalnızca imzalı ONAYLA e-postası gönderir.
 
-    Kullanım: /onayla TENANT_ID [CHAT_ID]
-    Webhook ödeme teyidi sonrası patron bu komutu gönderir; teslimat işçisi
-    (stage 7) başlatılır ve devamı tamamen otonom çalışır.
+    Tek yetkili onay yolu: patron e-postasındaki HMAC imzalı tek kullanımlık
+    ONAYLA bağlantısı veya OWNER_EMAIL adresinden gelen ONAYLA yanıtı.
     """
     if not update.effective_chat or not update.message:
         return
@@ -1017,37 +1010,42 @@ async def cmd_onayla(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     if not args:
         await update.message.reply_text(
             "Kullanım: /onayla TENANT_ID [CHAT_ID]\n"
-            "Webhook ödeme teyidi sonrası ödemeyi onaylar ve teslimat işçisini başlatır.\n"
-            "CHAT_ID verilmezse stage makinesindeki müşteri sohbeti kullanılır."
+            "Bu komut teslimatı BAŞLATMAZ; patron e-postasına imzalı tek kullanımlık "
+            "ONAYLA/İADE bağlantısını (yeniden) gönderir. Onay yalnızca e-posta linki "
+            "veya OWNER_EMAIL yanıtı ile verilir."
         )
         return
     tenant_id = str(args[0]).strip()
     chat_id = int(args[1]) if len(args) > 1 and str(args[1]).lstrip("-").isdigit() else None
-
-    from nirvana.b2b_orchestrator import orchestrator
-    result = orchestrator.approve_delivery(tenant_id, chat_id=chat_id)
-
-    if result.get("ok"):
-        dj = result.get("delivery_job") or {}
+    try:
+        import asyncio
+        import owner_email
+        from nirvana.b2b_orchestrator import orchestrator
+        orch = orchestrator()
+        rec = orch._stage_machine.get_state(tenant_id) or {}
+        tstate = (orch._state.get("tenants") or {}).get(tenant_id) or {}
+        if not chat_id:
+            chat_id = int(rec.get("customer_chat_id") or 0) or None
+        domain = str(rec.get("customer_domain") or tstate.get("domain") or "")
+        reference = str(tstate.get("payment_reference") or "")
+        res = await asyncio.to_thread(
+            owner_email.notify_payment_approval_email,
+            tenant_id, domain=domain, chat_id=chat_id, reference=reference)
+        sent = bool(res.get("sent"))
         await update.message.reply_text(
-            "✅ *Ödeme onaylandı — teslimat işçisi başlatıldı*\n\n"
-            f"🏢 Tenant: `{tenant_id}`\n"
-            f"📦 Aşama: {result.get('stage')}\n"
-            f"💬 Müşteri Chat: {result.get('customer_chat_id') or '—'}\n"
-            f"🌐 Domain: {result.get('customer_domain') or '—'}\n"
-            f"🔧 İş: {dj.get('job_id', '—')} — {dj.get('service', '—')} ({dj.get('domain', '—')})\n"
-            f"📊 Durum: {dj.get('status', '—')}\n\n"
-            "Devamı tamamen otonom — teslimat işçisi işi işler.",
-            parse_mode="Markdown",
+            "📧 ONAY YALNIZCA E-POSTA İLE VERİLİR — Telegram komutu teslimatı BAŞLATMAZ.\n\n"
+            f"🏢 Tenant: {tenant_id}\n"
+            f"🌐 Domain: {domain or '-'}\n"
+            f"📬 Alıcı: {res.get('to') or getattr(config, 'OWNER_EMAIL', '')}\n"
+            "Gelen kutunuzdaki imzalı tek kullanımlık ONAYLA bağlantısını tıklayın veya "
+            "o adresten ONAYLA yanıtı gönderin.\n"
+            f"E-posta iletimi: {'gönderildi' if sent else 'gönderilemedi (' + str(res.get('detail') or 'transport yok') + ')'}"
         )
-    else:
+    except Exception as exc:  # noqa: BLE001 — hata sessiz kalmaz
+        logger.exception("onay e-postasi tetiklenemedi tenant=%s", tenant_id)
         await update.message.reply_text(
-            f"❌ *Onay başarısız*\n\n"
-            f"Tenant: `{tenant_id}`\n"
-            f"Neden: {result.get('reason', 'bilinmiyor')}\n"
-            f"Aşama: {result.get('stage', '—')}",
-            parse_mode="Markdown",
-        )
+            f"❌ Onay e-postası gönderilemedi\nTenant: {tenant_id}\n"
+            f"Neden: {type(exc).__name__}: {str(exc)[:180]}")
 
 
 async def cmd_deliver(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2123,6 +2121,66 @@ def _ensure_model_background() -> None:
     threading.Thread(target=_run, name="ollama-ensure", daemon=True).start()
 
 
+def _build_notify_owner_application(token: str) -> Application | None:
+    """Bildirim botu (@Devsolvebot) icin SADECE patron komutlari dinleyen app.
+
+    Onay bildirimi notify botundan geliyor; patron dogal olarak o sohbete
+    /onayla yaziyor. Bu app, notify token'i ile getUpdates yapip /onayla,
+    /iade, /status komutlarini isler (musteri satis akisi yok).
+    """
+    tok = str(token or "").strip()
+    if not tok:
+        return None
+    try:
+        builder = (
+            Application.builder()
+            .token(tok)
+            .connect_timeout(5.0)
+            .read_timeout(10.0)
+            .write_timeout(10.0)
+            .pool_timeout(5.0)
+            .get_updates_connect_timeout(5.0)
+            .get_updates_read_timeout(40.0)
+            .get_updates_pool_timeout(20.0)
+        )
+        builder, _api_choice = telegram_bot_api.apply_to_builder(builder, token=tok)
+        app = builder.build()
+        app.add_handler(CommandHandler("onayla", cmd_onayla))
+        app.add_handler(CommandHandler("iade", cmd_iade))
+        app.add_handler(CommandHandler("status", cmd_status))
+        app.add_error_handler(on_error)
+        return app
+    except Exception:  # noqa: BLE001
+        logger.exception("notify owner app kurulamadi — sadece satis botu calisir")
+        return None
+
+
+async def _run_notify_owner_bot(app: Application) -> None:
+    """Notify botu polling dongusu (patron /onayla kanali)."""
+    try:
+        await app.initialize()
+        await app.start()
+        await app.updater.start_polling(drop_pending_updates=False,
+                                        allowed_updates=["message", "callback_query"])
+        logger.info("Notify owner bot polling aktif (@%s) — /onayla buradan da islenir",
+                    str(getattr(app.bot, "username", "") or "notify"))
+        await asyncio.Event().wait()
+    except asyncio.CancelledError:
+        pass
+    except Exception:  # noqa: BLE001
+        logger.exception("notify owner bot dongusu durdu")
+    finally:
+        try:
+            await app.updater.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            await app.stop()
+            await app.shutdown()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def main() -> None:
     os.chdir(config.ROOT)
     logging.basicConfig(
@@ -2145,8 +2203,16 @@ def main() -> None:
         "Telegram sales bot pool: %d application (%s) — birincil @%s",
         len(apps), ", @".join(pool), pool[0],
     )
+    notify_app = None  # onay artik e-posta ile; notify botu polling yuku yok
+
+    async def _both() -> None:
+        if notify_app is not None:
+            await asyncio.gather(_serve(apps), _run_notify_owner_bot(notify_app))
+        else:
+            await _serve(apps)
+
     # systemd sends SIGTERM; sinyal yönetimi _serve içinde (PTB stop_signals=None).
-    asyncio.run(_serve(apps))
+    asyncio.run(_both())
 
 
 if __name__ == "__main__":

@@ -296,6 +296,22 @@ SENDER_EMAIL: str = _get("SENDER_EMAIL")
 SENDER_COMPANY: str = _get("SENDER_COMPANY")
 SENDER_PHONE: str = _get("SENDER_PHONE")
 
+# --- Patron e-posta onay kanali (Telegram yalnizca yedek bildirim) --------
+OWNER_EMAIL: str = _get("OWNER_EMAIL", "fevzicanaytekin@gmail.com")
+SMTP_HOST: str = _get("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT: int = _get_int("SMTP_PORT", 465)
+SMTP_USER: str = _get("SMTP_USER", _get("OWNER_EMAIL", "fevzicanaytekin@gmail.com"))
+SMTP_PASSWORD: str = _get("SMTP_PASSWORD", _get("SMTP_PASS", "")).replace(" ", "").strip()  # Gmail App Password boşluksuz 16 krk
+SMTP_FROM: str = _get("SMTP_FROM", _get("SMTP_USER", _get("SENDER_EMAIL", "hello@devsolvev2.com")))
+# IMAP KALDIRILDI (web-link-only onay): owner ana Gmail hesabına okuma/silme
+# izni vermek istemiyor. E-posta yalnızca SMTP (App Password) ile GÖNDERİLİR;
+# onay/iade imzalı web linkinden alınır (owner_email.execute_owner_action).
+APPROVAL_LINK_SECRET: str = _get("APPROVAL_LINK_SECRET", _get("TENANT_STAGE_HMAC_SECRET", ""))
+PUBLIC_BASE_URL: str = _get("PUBLIC_BASE_URL", _get("DSR_BASE_URL", "http://141.253.112.81:8765"))
+APPROVAL_LINK_TTL_SECONDS: int = _get_int("APPROVAL_LINK_TTL_SECONDS", 7 * 24 * 3600)
+RESEND_API_KEY: str = _get("RESEND_API_KEY", "")
+MAIL_DIRECT_MX_HOST: str = _get("MAIL_DIRECT_MX_HOST", "")
+
 # --- Pipeline tunables --------------------------------------------------
 MIN_FIT_SCORE: int = _get_int("MIN_FIT_SCORE", 70)
 HEADLESS: bool = _get_bool("HEADLESS", True)
@@ -468,6 +484,9 @@ SUBMIT_TRANSIENT_RETRY_MAX: int = _get_int("SUBMIT_TRANSIENT_RETRY_MAX", 120)
 # ~22% confirm rate, up to ~5-6 confirmed posts per visit batch — enough to fill
 # the 40/hour floor in fewer cycles while the per-provider pacing still protects.
 PIPELINE_SUBMIT_SLICE: int = _get_int("PIPELINE_SUBMIT_SLICE", 24)
+# Form GÖNDERİMİ GitHub Actions'a taşındığında Oracle auto_runner yalnızca
+# keşif/refill/kuyruk yapar; Chromium submit'i GH ephemeral runner'a bırakır.
+FORM_LANE_ON_GITHUB: bool = _get_bool("FORM_LANE_ON_GITHUB", False)
 # Proof card delay after /start (seconds).
 PROOF_CARD_DELAY_SECONDS: int = _get_int("PROOF_CARD_DELAY_SECONDS", 45)
 # Second Chromium pass on a site that already failed: cut and move on.

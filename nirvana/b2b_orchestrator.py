@@ -25,6 +25,7 @@ import os
 import time
 from typing import Any
 
+import config
 from nirvana.evidence_gate import create_evidence, save_evidence
 from nirvana.quota_gate import increment, quota_status
 from nirvana.stage_machine import machine as stage_machine
@@ -153,7 +154,12 @@ class B2BOrchestrator:
             return {"ok": False, "reason": "stage1_error", "detail": str(exc)}
 
     def stage2_quota(self, tenant_id: str, amount: int = 1) -> dict[str, Any]:
-        """Stage 2: DAILY_PRECISION_TARGET_LIMIT=100 atomik kontrol."""
+        """Stage 2: DAILY_PRECISION_TARGET_LIMIT=100 atomik kontrol.
+
+        NOT: Atomik increment TEK yerde (stage_machine.stage2_quota) yapilir;
+        orchestrator ikinci kez artirmaz (eski cift-artirma kotayi 2x tuketip
+        gunluk 100 hedefi 50'ye dusuruyordu).
+        """
         qs = quota_status(tenant_id)
         if not qs["can_submit"]:
             return {
@@ -164,12 +170,14 @@ class B2BOrchestrator:
                 "remaining": qs["remaining"],
             }
 
-        new_used = increment(tenant_id, amount)
         result = self._stage_machine.stage2_quota(tenant_id, amount)
+        if not result.get("ok"):
+            return result
+        new_used = int(result.get("quota_used") or 0)
 
         self._state["tenants"][tenant_id] = {
             "quota_used": new_used,
-            "quota_remaining": qs["remaining"] - amount,
+            "quota_remaining": max(0, DAILY_PRECISION_TARGET_LIMIT - new_used),
             "last_quota_check": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
         _save_pipeline_state(self._state)
@@ -242,10 +250,16 @@ class B2BOrchestrator:
         create_subscription(tenant_id, amount_eur=amt, currency=curr, days=30)
         confirm_payment(tenant_id)
 
+        rec_ctx = self._stage_machine.get_state(tenant_id) or {}
+        link_chat = int(rec_ctx.get("customer_chat_id") or 0) or None
+        link_domain = str(rec_ctx.get("customer_domain") or "") or str(
+            (self._state.get("tenants", {}).get(tenant_id) or {}).get("domain") or "")
         notify_payment_confirmed(
             tenant_id,
             ref,
             f"VLA-{tenant_id}",
+            chat_id=link_chat,
+            domain=link_domain,
             amount_eur=amt,
             currency=curr,
         )
@@ -263,7 +277,7 @@ class B2BOrchestrator:
             FailureEvent(
                 layer="payment",
                 kind="payment_confirmed_awaiting_patron_approval",
-                detail=f"{amt} {curr} ödeme manuel teyit edildi (ref: {ref}) — tenant {tenant_id}, Telegram onayı bekleniyor",
+                detail=f"{amt} {curr} ödeme manuel teyit edildi (ref: {ref}) — tenant {tenant_id}, patron e-posta onayı bekleniyor",
                 tenant_id=tenant_id,
             )
         )
@@ -277,7 +291,7 @@ class B2BOrchestrator:
             "currency": curr,
             "patron_approval_pending": True,
             "delivery_started": False,
-            "message": "Ödeme teyit edildi ve Telegram bildirimi gönderildi. Teslimat işçisi onayınızla başlayacak.",
+            "message": "Ödeme teyit edildi; patron e-postasına imzalı ONAYLA/İADE bağlantısı gönderildi. Teslimat işçisi yalnızca e-posta onayıyla başlayacak.",
         }
 
     # ------------------------------------------------------------------ #
@@ -320,39 +334,72 @@ class B2BOrchestrator:
         if target_chat and target_domain:
             import telegram_sessions
 
-            row = telegram_sessions._row(int(target_chat))
-            if not row.get("payment_sent"):
-                telegram_sessions.mark_payment(int(target_chat))
-                telegram_sessions._put(
-                    int(target_chat),
-                    payment_request={
-                        "amount": tenant_state.get("payment_amount_eur", 5000),
-                        "currency": tenant_state.get("payment_currency", "EUR"),
-                        "reference": tenant_state.get("payment_reference", f"manual-{tenant_id}"),
-                    },
-                )
+            amount = int(tenant_state.get("payment_amount_eur", 5000) or 5000)
+            currency = str(tenant_state.get("payment_currency", "EUR") or "EUR")
+            # Patron onaylayan = owner (0 DEGIL! verify_payment/approve_contract
+            # owner_id=0'i reddeder — eski hata /onayla'yi sessizce dusuruyordu).
+            owner_id = int(str(config.TELEGRAM_OWNER_CHAT_ID or config.TELEGRAM_ADMIN_ID or "1") or 1)
+            telegram_sessions.mark_payment(int(target_chat))
+            telegram_sessions._put(
+                int(target_chat),
+                payment_request={
+                    "amount": amount,
+                    "currency": currency,
+                    "reference": tenant_state.get("payment_reference", f"manual-{tenant_id}"),
+                },
+            )
             telegram_sessions.verify_payment(
                 int(target_chat),
-                amount=tenant_state.get("payment_amount_eur", 5000),
-                currency=tenant_state.get("payment_currency", "EUR"),
+                amount=amount,
+                currency=currency,
                 reference=f"patron-approved-{tenant_id}-{int(time.time())}",
-                owner_id=0,
+                owner_id=owner_id,
             )
             telegram_sessions.approve_contract(
                 int(target_chat),
                 contract_ref=f"CTR-{tenant_id}",
                 scope_ref=f"SCOPE-{tenant_id}",
                 access_ref=f"ACCESS-{tenant_id}",
-                owner_id=0,
+                owner_id=owner_id,
             )
 
-        # 4. delivery_worker'da iş kuyruğuna al (sonra tamamen otonom)
+        # 4. delivery_worker'da 4 ÇEKİRDEK servisi kuyruğa al (sonrası tamamen otonom)
+        #    /onayla = ödeme teyidi + teslimat başlatma; işçi 2 saatlik timer'ı
+        #    beklemeden ANINDA tetiklenir (systemd oneshot başlatılır).
         delivery_job = None
+        delivery_jobs: list[dict[str, Any]] = []
+        worker_triggered = False
         if target_chat and target_domain:
-            service = _get_delivery_service(tenant_state)
-            job_res = _dworker.start_job(int(target_chat), str(target_domain), service)
-            if job_res.get("ok"):
-                delivery_job = job_res["job"]
+            primary = _get_delivery_service(tenant_state)
+            ordered: list[str] = [primary] + [
+                s for s in ("infra-sweep", "contact-audit", "renewal-monitor", "vla-audit")
+                if s != primary
+            ]
+            for svc in ordered:
+                if svc not in _dworker.SERVICES:
+                    continue
+                job_res = _dworker.start_job(int(target_chat), str(target_domain), svc)
+                if job_res.get("ok"):
+                    delivery_jobs.append(job_res["job"])
+            if delivery_jobs:
+                delivery_job = delivery_jobs[0]
+                try:
+                    import os as _os
+                    import shutil as _shutil
+                    import subprocess as _sp
+                    if _os.name == "posix" and _shutil.which("systemctl"):
+                        _sp.Popen(["systemctl", "start", "--no-block",
+                                   "nirvana-deliveryworker.service"],
+                                  stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)
+                        worker_triggered = True
+                    else:
+                        import threading as _th
+                        from workers import delivery_pipeline as _dp
+                        _th.Thread(target=lambda: _dp.run_batch(limit=5, notify=False),
+                                   daemon=True).start()
+                        worker_triggered = True
+                except Exception as exc:  # noqa: BLE001 — tetikleme hatası kuyruğu bozmaz
+                    logger.warning("Delivery worker aninda tetiklenemedi: %s", exc)
 
         # 4a. Aninda tedarik: partner kaydi + API anahtari + ilk teslimat tohumu.
         #     (Webhook YOK; yalnizca patron /onayla sonrasi burada calisir.)
@@ -388,7 +435,7 @@ class B2BOrchestrator:
         self._state["tenants"].setdefault(tenant_id, {})["patron_approval_pending"] = False
         _save_pipeline_state(self._state)
 
-        # 6. Patron'a teslimat işçisinin başladığını bildir
+        # 6. Patron'a teslimat işçisinin başladığını bildir (/onayla sonrası)
         try:
             notify_payment_confirmed(
                 tenant_id,
@@ -396,6 +443,7 @@ class B2BOrchestrator:
                 f"VLA-{tenant_id}",
                 amount_eur=float(tenant_state.get("payment_amount_eur", 5000.0)),
                 currency=str(tenant_state.get("payment_currency", "EUR")),
+                awaiting_approval=False,
             )
         except Exception:  # noqa: BLE001 — bildirim hatası teslimatı durdurmaz
             logger.exception("Patron teslimat bildirimi gönderilemedi")
@@ -416,6 +464,8 @@ class B2BOrchestrator:
             "customer_chat_id": target_chat,
             "customer_domain": target_domain,
             "delivery_job": delivery_job,
+            "delivery_jobs": delivery_jobs,
+            "worker_triggered": worker_triggered,
             "onboarding": onboarding,
             "message": "Teslimat işçisi patron onayla başlatıldı, devamı tamamen otonom.",
         }
