@@ -88,10 +88,10 @@ def test_healthcheck_cezali_bota_gitmez(monkeypatch):
 
 
 def test_sure_sonu_otomatik_aktivasyon():
-    bot_registry.mark_passive("B2_Bot", 0.05)
+    bot_registry.mark_passive("B2_Bot", 0.3)  # 300 ms cooldown — disk I/O gecikmesine karsi guvenli
     assert bot_registry.is_active("B2_Bot") is False
-    time.sleep(0.08)
-    assert bot_registry.is_active("B2_Bot") is True  # manuel komut/restart YOK
+    time.sleep(0.35)
+    assert bot_registry.is_active("B2_Bot") is True  # manuel komut/restart YOK, otomatik reaktive
 
 
 def test_token_owner_getmesiz_cozulur(tmp_path, monkeypatch):
