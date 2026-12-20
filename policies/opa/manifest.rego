@@ -74,5 +74,5 @@ deny[msg] {
 
 # Allow: all checks passed
 allow {
-    not deny[_]
+    count(deny) == 0
 }
