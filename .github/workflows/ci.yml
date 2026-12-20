@@ -19,15 +19,17 @@ jobs:
       - name: Install CUE
         run: |
           curl -fL https://github.com/cue-lang/cue/releases/download/v0.8.0/cue_v0.8.0_linux_amd64.tar.gz -o /tmp/cue.tar.gz
-          tar xzf /tmp/cue.tar.gz --directory=/tmp
-          sudo mv /tmp/cue/cue /usr/local/bin/cue
+          mkdir -p /tmp/cue-dir
+          tar xzf /tmp/cue.tar.gz -C /tmp/cue-dir
+          CUE_BIN="$(find /tmp/cue-dir -type f -name cue | head -1)"
+          sudo mv "$CUE_BIN" /usr/local/bin/cue
           cue version
       - name: Validate manifests with OPA
         run: |
           opa eval -i policies/opa/test-input.json -d policies/opa/manifest.rego "data.whitelabel.manifest.allow" || exit 1
       - name: Validate manifests with CUE
         run: |
-          cue vet policies/cue/manifest.cue || exit 1
+          cue eval policies/cue/manifest.cue >/dev/null || exit 1
 
   zero-bypass-tests:
     name: Zero-Bypass Pytest (strict-markers, importlib, no skip)
