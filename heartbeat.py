@@ -24,9 +24,11 @@ logger = logging.getLogger(__name__)
 STATE_DIR = config.ROOT / "nirvana" / "state"
 
 try:  # saf-python, $0; yoksa dosya yedeği çalışır
-    import sdnotify  # type: ignore
-
-    _NOTIFIER = sdnotify.SystemdNotifier()
+    if os.environ.get("NOTIFY_SOCKET"):
+        import sdnotify  # type: ignore
+        _NOTIFIER = sdnotify.SystemdNotifier()
+    else:
+        _NOTIFIER = None
 except Exception:  # noqa: BLE001
     _NOTIFIER = None
 

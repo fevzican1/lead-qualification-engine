@@ -61,11 +61,11 @@ def test_tenant_context_manager_sets_and_clears():
 def test_tenant_isolation_is_thread_safe():
     """Farklı thread'lerdeki kiracı kimlikleri karışmaz (ContextVar garantisi)."""
     clear_tenant_id()
-    results: dict[int, str] = {}
+    results: dict[str, str] = {}
 
     def worker(tid: str):
         set_tenant_id(tid)
-        results[threading.get_ident()] = get_tenant_id()
+        results[tid] = get_tenant_id() or ""
         clear_tenant_id()
 
     t1 = threading.Thread(target=worker, args=("firma_x",))

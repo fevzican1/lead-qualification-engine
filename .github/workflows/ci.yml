@@ -35,6 +35,8 @@ jobs:
     name: Zero-Bypass Pytest (strict-markers, importlib, no skip)
     needs: static-manifest
     runs-on: ubuntu-latest
+    env:
+      PAYONEER_LINK: ${{ secrets.PAYONEER_LINK }}
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
@@ -46,7 +48,11 @@ jobs:
       - name: Install Chromium for Playwright (real browser regression)
         run: python -m playwright install chromium --with-deps
       - name: Run zero-bypass test suite (no skip/skipif allowed)
-        run: PYTHONPATH=\${{ github.workspace }} pytest tests/ -ra --strict-markers --import-mode=importlib -v || exit 1
+        run: |
+          if [ -n "${PAYONEER_LINK:-}" ]; then
+            export PAYONEER_PAYMENT_URL="${PAYONEER_LINK}"
+          fi
+          PYTHONPATH=\${{ github.workspace }} pytest tests/ -ra --strict-markers --import-mode=importlib -v || exit 1
 
   ast-manifest-linter:
     name: AST Manifest Gate Linter (hardcoded True engeli)

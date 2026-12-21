@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 from typing import Any
@@ -667,7 +668,13 @@ def send(text: str, *, chat_id: int | None = None, high_priority: bool = False) 
     import task_queue
 
     target = chat_id if chat_id is not None else load_notify_chat_id()
-    token = (config.TELEGRAM_NOTIFY_BOT_TOKEN or config.TELEGRAM_BOT_TOKEN or "").strip()
+    token = (
+        os.getenv("TELEGRAM_NOTIFY_BOT_TOKEN")
+        or config.TELEGRAM_NOTIFY_BOT_TOKEN
+        or os.getenv("TELEGRAM_BOT_TOKEN")
+        or config.TELEGRAM_BOT_TOKEN
+        or ""
+    ).strip()
     if not target or not token:
         logger.info("Ops notify skipped (no TELEGRAM_NOTIFY_CHAT_ID / OWNER chat in .env)")
         return False
