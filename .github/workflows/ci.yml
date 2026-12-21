@@ -46,7 +46,7 @@ jobs:
       - name: Install Chromium for Playwright (real browser regression)
         run: python -m playwright install chromium --with-deps
       - name: Run zero-bypass test suite (no skip/skipif allowed)
-        run: pytest tests/ -ra --strict-markers --import-mode=importlib -v || exit 1
+        run: PYTHONPATH=\${{ github.workspace }} pytest tests/ -ra --strict-markers --import-mode=importlib -v || exit 1
 
   ast-manifest-linter:
     name: AST Manifest Gate Linter (hardcoded True engeli)
@@ -77,7 +77,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Run contract tests
-        run: pytest tests/contracts/ -m contract -v
+        run: PYTHONPATH=\${{ github.workspace }} pytest tests/contracts/ -m contract -v
       - name: Publish pacts to broker (yalnızca PACT_BROKER_URL tanımlıysa)
         if: always()
         run: |
