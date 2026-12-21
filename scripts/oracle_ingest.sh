@@ -30,10 +30,18 @@ scp -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=y
 # Execute Oracle ingest
 ssh -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
   -o ConnectTimeout=12 -o BatchMode=yes \
-  "${USER}@${ORACLE_HOST}" \
-  "TOKEN=\$(grep '^INGEST_API_TOKEN=' /opt/devsolve/.env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r' | tr -d '\"' |
+  "${USER}@${ORACLE_HOST}" bash -s <<'REMOTE_SCRIPT'
+set -euo pipefail
+
+TOKEN="$(sed -n 's/^INGEST_API_TOKEN=//p' /opt/devsolve/.env 2>/dev/null | head -n 1 | tr -d '\r\"')"
+if [ -z "$TOKEN" ]; then
+  echo "INGEST_API_TOKEN missing on Oracle host" >&2
+  exit 1
+fi
+
 curl -fsS -X POST http://127.0.0.1:8787/api/v1/ingest/results \
-  -H \"Authorization: Bearer \${TOKEN}\" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H 'Content-Type: application/json' \
-  --data-binary @/tmp/form_worker_results.json \
-  && echo 'INGEST_RESULTS_OK'"
+  --data-binary @/tmp/form_worker_results.json
+echo 'INGEST_RESULTS_OK'
+REMOTE_SCRIPT
