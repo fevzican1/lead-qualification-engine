@@ -10,6 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from pact import Pact
+
 try:
     from pact import match
 except ImportError:
@@ -42,4 +44,3 @@ def pact_dir() -> Path:
 
 
 __all__ = ["pact_factory", "pact_dir", "Pact", "match", "PACT_DIR"]
-
