@@ -1,6 +1,17 @@
+try:
+    from pact import match
+except ImportError:
+    from pact.lib import match  # type: ignore[attr-defined]
+
 from pact import Pact
 from pact import interaction
-from pact.match import like, regex
+# Use pact.match directly if available, otherwise use the match imported above
+try:
+    from pact.match import like, regex
+except ImportError:
+    from pact import match as _match
+    like = _match.like
+    regex = _match.regex
 import inspect
 
 # Check the upon_receiving method signature

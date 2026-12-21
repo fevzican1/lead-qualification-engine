@@ -2,6 +2,11 @@
 import sys
 sys.path.insert(0, r"c:\Users\Lenovo\lead-qualification-engine-2")
 
+try:
+    from pact import match
+except ImportError:
+    from pact.lib import match  # type: ignore[attr-defined]
+
 from pact import Pact
 p = Pact("Consumer", "Provider")
 result = p.serve()

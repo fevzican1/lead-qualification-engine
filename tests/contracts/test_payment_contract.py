@@ -15,7 +15,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 import pytest
-from pact import match
+try:
+    from pact import match
+except ImportError:
+    from pact.lib import match  # type: ignore[attr-defined]
 
 pytestmark = pytest.mark.contract
 
