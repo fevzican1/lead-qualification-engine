@@ -33,7 +33,8 @@ ssh -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=y
   "${USER}@${ORACLE_HOST}" \
   "TOKEN=\$(grep '^INGEST_API_TOKEN=' /opt/devsolve/.env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r' | tr -d '\"'); \
 curl -fsS -X POST http://127.0.0.1:8787/api/v1/ingest/results \
-  -H \"Authorization: Bearer \${TOKEN}\" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H 'Content-Type: application/json' \
-  --data-binary @/tmp/form_worker_results.json \
-  && echo 'INGEST_RESULTS_OK'"
+  --data-binary @/tmp/form_worker_results.json
+echo 'INGEST_RESULTS_OK'
+REMOTE_SCRIPT
