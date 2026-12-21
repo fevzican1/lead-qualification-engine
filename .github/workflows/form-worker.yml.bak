@@ -1,0 +1,98 @@
+name: "form-worker (Chromium form gonderim — GitHub Actions)"
+
+# Role ayr: Oracle = webchat/demo/SMTP-onay/Telegram/teslimat/DB; GitHub = Agir
+# Chromium form GONDERIMI (temiz ephemeral runner). Sonuclar Bearer token ile
+# Oracle INGEST_API (/api/v1/ingest/results) uzerinden geri yazilir.
+"on":
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: form-worker
+  cancel-in-progress: false
+
+jobs:
+  form-submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Oracle rapor ucu + ingst tokeni (GitHub Secrets).
+      ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+      ORACLE_USER: ${{ secrets.ORACLE_USER }}
+      ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+      INGEST_API_TOKEN: ${{ secrets.INGEST_API_TOKEN }}
+      # Form gonderimi icin gercek kimlik + musteri linki (GitHub Secrets).
+      SENDER_NAME: ${{ secrets.SENDER_NAME }}
+      SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
+      SENDER_COMPANY: ${{ secrets.SENDER_COMPANY }}
+      SENDER_PHONE: ${{ secrets.SENDER_PHONE }}
+      TELEGRAM_BOT_USERNAME: ${{ secrets.TELEGRAM_BOT_USERNAME }}
+      WEBCHAT_PUBLIC_URL: ${{ secrets.WEBCHAT_PUBLIC_URL }}
+      # Hiz/skor tavanlari (repo capinda, gizli degil).
+      MIN_FIT_SCORE: "70"
+      EASY_SCORE_MIN: "55"
+      HEADLESS: "true"
+      PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/ms-playwright
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          pip install -q httpx python-dotenv playwright
+
+      - name: Install Chromium
+        run: |
+          python -m playwright install --with-deps chromium
+
+      - name: Run form worker (targets + submit)
+        run: |
+          python scripts/form_worker.py \
+            --min-score 80 \
+            --limit 40
+
+      - name: Upload results artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: form-worker-results
+          path: results.json
+          if-no-files-found: warn
+          retention-days: 3
+
+      - name: Push submitted leads to Oracle ingest API
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -s results.json ]; then
+            echo "No results — nothing to push"
+            exit 0
+          fi
+          if [ -z "${ORACLE_HOST:-}" ] || [ -z "${ORACLE_SSH_KEY:-}" ]; then
+            echo "Oracle secrets missing — results stay in artifact only"
+            exit 0
+          fi
+          USER="${ORACLE_USER:-ubuntu}"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/oracle.key
+          chmod 600 ~/.ssh/oracle.key
+          ssh-keyscan -T 8 -H "$ORACLE_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          scp -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
+            -o ConnectTimeout=12 -o BatchMode=yes \
+            results.json "${USER}@${ORACLE_HOST}:/tmp/form_worker_results.json"
+
+          ssh -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
+            -o ConnectTimeout=12 -o BatchMode=yes \
+            "${USER}@${ORACLE_HOST}" \
+            "TOKEN=\$(grep '^INGEST_API_TOKEN=' /opt/devsolve/.env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\\r' | tr -d '\\\"' | tr -d \\\"'\\\"; \
+             curl -fsS -X POST http://127.0.0.1:8787/api/v1/ingest/results \
+               -H \"Authorization: Bearer \${TOKEN}\" \
+               -H 'Content-Type: application/json' \
+               --data-binary @/tmp/form_worker_results.json \
+             && echo 'INGEST_RESULTS_OK'"
