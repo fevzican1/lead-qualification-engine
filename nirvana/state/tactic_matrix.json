@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-21T08:17:19Z",
+  "updated_at": "2026-12-21T10:17:23Z",
   "routed": [
     {
       "domain": "bitkisatisi.com.tr",
@@ -10,7 +10,7 @@
       "evidence": {
         "tactic": "C",
         "bottle_neck": "performance",
-        "evidence_metric": 274,
+        "evidence_metric": 284,
         "delay_band_pct": "2-5",
         "reason": {
           "missing_headers": [
@@ -31,7 +31,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 274,
+      "measured_ms": 284,
       "routed_by": "tactic_router"
     },
     {
@@ -43,7 +43,7 @@
       "evidence": {
         "tactic": "C",
         "bottle_neck": "performance",
-        "evidence_metric": 636,
+        "evidence_metric": 572,
         "delay_band_pct": "2-5",
         "reason": {
           "missing_headers": [
@@ -64,23 +64,23 @@
           "permissions-policy"
         ]
       },
-      "measured_ms": 636,
+      "measured_ms": 572,
       "routed_by": "tactic_router"
     },
     {
       "domain": "biymed.com.tr",
       "company": "biymed.com.tr",
       "url": "https://www.biymed.com.tr/iletisim",
-      "tactic": "A",
-      "hook": "biymed.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-3A4914). Sitenizin yanıt süresinde ölçtüğümüz 1570 ms darboğazı kaydedildi; bu değer %5-8 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
+      "tactic": "B",
+      "hook": "biymed.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-3A4914). Magento altyapınızdaki checkout/event akışında kopukluk sinyali ölçüldü (%2-5 sepet kaybı risk bandı). Rapor numarası yukarıdadır.",
       "evidence": {
-        "tactic": "A",
+        "tactic": "B",
         "bottle_neck": "Magento",
-        "evidence_metric": 1570,
-        "delay_band_pct": "5-8",
+        "evidence_metric": 893,
+        "delay_band_pct": "2-5",
         "reason": {
-          "latency_ms": 1570,
-          "threshold_ms": 1200
+          "platform": "Magento",
+          "checkout_signal": true
         },
         "missing_security_headers": [
           "content-security-policy",
@@ -90,7 +90,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 1570,
+      "measured_ms": 893,
       "routed_by": "tactic_router"
     },
     {
@@ -102,7 +102,7 @@
       "evidence": {
         "tactic": "B",
         "bottle_neck": "WooCommerce",
-        "evidence_metric": 175,
+        "evidence_metric": 177,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "WooCommerce",
@@ -116,7 +116,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 175,
+      "measured_ms": 177,
       "routed_by": "tactic_router"
     },
     {
@@ -124,14 +124,14 @@
       "company": "bizce.com.tr",
       "url": "https://bizce.com.tr/en/iletisim",
       "tactic": "A",
-      "hook": "bizce.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-C0420F). Sitenizin yanıt süresinde ölçtüğümüz 1423 ms darboğazı kaydedildi; bu değer %5-8 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
+      "hook": "bizce.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-C0420F). Sitenizin yanıt süresinde ölçtüğümüz 1282 ms darboğazı kaydedildi; bu değer %5-8 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
       "evidence": {
         "tactic": "A",
         "bottle_neck": "performance",
-        "evidence_metric": 1423,
+        "evidence_metric": 1282,
         "delay_band_pct": "5-8",
         "reason": {
-          "latency_ms": 1423,
+          "latency_ms": 1282,
           "threshold_ms": 1200
         },
         "missing_security_headers": [
@@ -142,30 +142,23 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 1423,
+      "measured_ms": 1282,
       "routed_by": "tactic_router"
     },
     {
       "domain": "bizcevahir.com.tr",
       "company": "bizcevahir.com.tr",
       "url": "https://www.bizcevahir.com.tr/iletisim",
-      "tactic": "C",
-      "hook": "bizcevahir.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-999949). HTTP/header altyapınızda kritik koruma eksikleri tespit edildi. Rapor numarası yukarıdadır.",
+      "tactic": "A",
+      "hook": "bizcevahir.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-999949). Sitenizin yanıt süresinde ölçtüğümüz 2358 ms darboğazı kaydedildi; bu değer %8-10 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
       "evidence": {
-        "tactic": "C",
+        "tactic": "A",
         "bottle_neck": "performance",
-        "evidence_metric": 763,
-        "delay_band_pct": "2-5",
+        "evidence_metric": 2358,
+        "delay_band_pct": "8-10",
         "reason": {
-          "missing_headers": [
-            "content-security-policy",
-            "strict-transport-security",
-            "x-content-type-options",
-            "x-frame-options",
-            "referrer-policy"
-          ],
-          "header_count": 10,
-          "has_csp": false
+          "latency_ms": 2358,
+          "threshold_ms": 1200
         },
         "missing_security_headers": [
           "content-security-policy",
@@ -175,7 +168,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 763,
+      "measured_ms": 2358,
       "routed_by": "tactic_router"
     },
     {
@@ -187,7 +180,7 @@
       "evidence": {
         "tactic": "B",
         "bottle_neck": "Magento",
-        "evidence_metric": 824,
+        "evidence_metric": 903,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "Magento",
@@ -200,7 +193,7 @@
           "permissions-policy"
         ]
       },
-      "measured_ms": 824,
+      "measured_ms": 903,
       "routed_by": "tactic_router"
     },
     {
@@ -212,7 +205,7 @@
       "evidence": {
         "tactic": "C",
         "bottle_neck": "performance",
-        "evidence_metric": 884,
+        "evidence_metric": 871,
         "delay_band_pct": "2-5",
         "reason": {
           "missing_headers": [
@@ -233,7 +226,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 884,
+      "measured_ms": 871,
       "routed_by": "tactic_router"
     },
     {
@@ -245,7 +238,7 @@
       "evidence": {
         "tactic": "B",
         "bottle_neck": "Magento",
-        "evidence_metric": 1157,
+        "evidence_metric": 1175,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "Magento",
@@ -259,7 +252,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 1157,
+      "measured_ms": 1175,
       "routed_by": "tactic_router"
     },
     {
@@ -304,7 +297,7 @@
       "evidence": {
         "tactic": "B",
         "bottle_neck": "WooCommerce",
-        "evidence_metric": 1149,
+        "evidence_metric": 1015,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "WooCommerce",
@@ -318,7 +311,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 1149,
+      "measured_ms": 1015,
       "routed_by": "tactic_router"
     },
     {
@@ -330,7 +323,7 @@
       "evidence": {
         "tactic": "B",
         "bottle_neck": "WooCommerce",
-        "evidence_metric": 29,
+        "evidence_metric": 151,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "WooCommerce",
@@ -338,23 +331,23 @@
         },
         "missing_security_headers": []
       },
-      "measured_ms": 29,
+      "measured_ms": 151,
       "routed_by": "tactic_router"
     },
     {
       "domain": "bizimsu.com.tr",
       "company": "bizimsu.com.tr",
       "url": "https://bizimsu.com.tr/iletisim",
-      "tactic": "B",
-      "hook": "bizimsu.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-DD9D50). Magento altyapınızdaki checkout/event akışında kopukluk sinyali ölçüldü (%2-5 sepet kaybı risk bandı). Rapor numarası yukarıdadır.",
+      "tactic": "A",
+      "hook": "bizimsu.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-DD9D50). Sitenizin yanıt süresinde ölçtüğümüz 1206 ms darboğazı kaydedildi; bu değer %5-8 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
       "evidence": {
-        "tactic": "B",
+        "tactic": "A",
         "bottle_neck": "Magento",
-        "evidence_metric": 1148,
-        "delay_band_pct": "2-5",
+        "evidence_metric": 1206,
+        "delay_band_pct": "5-8",
         "reason": {
-          "platform": "Magento",
-          "checkout_signal": true
+          "latency_ms": 1206,
+          "threshold_ms": 1200
         },
         "missing_security_headers": [
           "content-security-policy",
@@ -364,7 +357,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 1148,
+      "measured_ms": 1206,
       "routed_by": "tactic_router"
     },
     {
@@ -376,7 +369,7 @@
       "evidence": {
         "tactic": "B",
         "bottle_neck": "Magento",
-        "evidence_metric": 331,
+        "evidence_metric": 574,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "Magento",
@@ -390,7 +383,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 331,
+      "measured_ms": 574,
       "routed_by": "tactic_router"
     },
     {
@@ -398,14 +391,14 @@
       "company": "black-fish.com.tr",
       "url": "https://black-fish.com.tr/iletisim",
       "tactic": "A",
-      "hook": "black-fish.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-922265). Sitenizin yanıt süresinde ölçtüğümüz 2233 ms darboğazı kaydedildi; bu değer %8-10 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
+      "hook": "black-fish.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-922265). Sitenizin yanıt süresinde ölçtüğümüz 2305 ms darboğazı kaydedildi; bu değer %8-10 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
       "evidence": {
         "tactic": "A",
         "bottle_neck": "WooCommerce",
-        "evidence_metric": 2233,
+        "evidence_metric": 2305,
         "delay_band_pct": "8-10",
         "reason": {
-          "latency_ms": 2233,
+          "latency_ms": 2305,
           "threshold_ms": 1200
         },
         "missing_security_headers": [
@@ -416,23 +409,23 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 2233,
+      "measured_ms": 2305,
       "routed_by": "tactic_router"
     },
     {
       "domain": "blackspade.com.tr",
       "company": "blackspade.com.tr",
       "url": "https://www.blackspade.com.tr/iletisim",
-      "tactic": "B",
-      "hook": "blackspade.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-32C46C). T-Soft altyapınızdaki checkout/event akışında kopukluk sinyali ölçüldü (%2-5 sepet kaybı risk bandı). Rapor numarası yukarıdadır.",
+      "tactic": "A",
+      "hook": "blackspade.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-32C46C). Sitenizin yanıt süresinde ölçtüğümüz 1430 ms darboğazı kaydedildi; bu değer %5-8 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
       "evidence": {
-        "tactic": "B",
+        "tactic": "A",
         "bottle_neck": "T-Soft",
-        "evidence_metric": 1187,
-        "delay_band_pct": "2-5",
+        "evidence_metric": 1430,
+        "delay_band_pct": "5-8",
         "reason": {
-          "platform": "T-Soft",
-          "checkout_signal": true
+          "latency_ms": 1430,
+          "threshold_ms": 1200
         },
         "missing_security_headers": [
           "strict-transport-security",
@@ -441,7 +434,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 1187,
+      "measured_ms": 1430,
       "routed_by": "tactic_router"
     },
     {
@@ -449,21 +442,21 @@
       "company": "blickle.com.tr",
       "url": "https://www.blickle.com.tr/iletisim",
       "tactic": "A",
-      "hook": "blickle.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-F2BA22). Sitenizin yanıt süresinde ölçtüğümüz 1650 ms darboğazı kaydedildi; bu değer %5-8 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
+      "hook": "blickle.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-F2BA22). Sitenizin yanıt süresinde ölçtüğümüz 5443 ms darboğazı kaydedildi; bu değer %10-12 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
       "evidence": {
         "tactic": "A",
         "bottle_neck": "performance",
-        "evidence_metric": 1650,
-        "delay_band_pct": "5-8",
+        "evidence_metric": 5443,
+        "delay_band_pct": "10-12",
         "reason": {
-          "latency_ms": 1650,
+          "latency_ms": 5443,
           "threshold_ms": 1200
         },
         "missing_security_headers": [
           "permissions-policy"
         ]
       },
-      "measured_ms": 1650,
+      "measured_ms": 5443,
       "routed_by": "tactic_router"
     },
     {
@@ -471,14 +464,14 @@
       "company": "blink.com.tr",
       "url": "https://www.blink.com.tr/tr/iletisim",
       "tactic": "A",
-      "hook": "blink.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-109396). Sitenizin yanıt süresinde ölçtüğümüz 2013 ms darboğazı kaydedildi; bu değer %8-10 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
+      "hook": "blink.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-109396). Sitenizin yanıt süresinde ölçtüğümüz 1622 ms darboğazı kaydedildi; bu değer %5-8 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
       "evidence": {
         "tactic": "A",
         "bottle_neck": "Magento",
-        "evidence_metric": 2013,
-        "delay_band_pct": "8-10",
+        "evidence_metric": 1622,
+        "delay_band_pct": "5-8",
         "reason": {
-          "latency_ms": 2013,
+          "latency_ms": 1622,
           "threshold_ms": 1200
         },
         "missing_security_headers": [
@@ -489,7 +482,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 2013,
+      "measured_ms": 1622,
       "routed_by": "tactic_router"
     },
     {
@@ -501,7 +494,7 @@
       "evidence": {
         "tactic": "C",
         "bottle_neck": "performance",
-        "evidence_metric": 911,
+        "evidence_metric": 863,
         "delay_band_pct": "2-5",
         "reason": {
           "missing_headers": [
@@ -522,7 +515,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 911,
+      "measured_ms": 863,
       "routed_by": "tactic_router"
     },
     {
@@ -534,7 +527,7 @@
       "evidence": {
         "tactic": "B",
         "bottle_neck": "Magento",
-        "evidence_metric": 311,
+        "evidence_metric": 251,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "Magento",
@@ -548,7 +541,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 311,
+      "measured_ms": 251,
       "routed_by": "tactic_router"
     },
     {
@@ -589,14 +582,14 @@
       "company": "bluepet.com.tr",
       "url": "https://www.bluepet.com.tr/iletisim",
       "tactic": "A",
-      "hook": "bluepet.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-63E80F). Sitenizin yanıt süresinde ölçtüğümüz 1875 ms darboğazı kaydedildi; bu değer %5-8 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
+      "hook": "bluepet.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-63E80F). Sitenizin yanıt süresinde ölçtüğümüz 3651 ms darboğazı kaydedildi; bu değer %10-12 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
       "evidence": {
         "tactic": "A",
         "bottle_neck": "Magento",
-        "evidence_metric": 1875,
-        "delay_band_pct": "5-8",
+        "evidence_metric": 3651,
+        "delay_band_pct": "10-12",
         "reason": {
-          "latency_ms": 1875,
+          "latency_ms": 3651,
           "threshold_ms": 1200
         },
         "missing_security_headers": [
@@ -607,7 +600,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 1875,
+      "measured_ms": 3651,
       "routed_by": "tactic_router"
     },
     {
@@ -619,7 +612,7 @@
       "evidence": {
         "tactic": "B",
         "bottle_neck": "Magento",
-        "evidence_metric": 657,
+        "evidence_metric": 746,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "Magento",
@@ -633,7 +626,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 657,
+      "measured_ms": 746,
       "routed_by": "tactic_router"
     },
     {
@@ -673,64 +666,12 @@
       "domain": "bolgemuhendislik.com.tr",
       "company": "bolgemuhendislik.com.tr",
       "url": "https://bolgemuhendislik.com.tr/iletisim",
-      "tactic": "A",
-      "hook": "bolgemuhendislik.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-572F1D). Sitenizin yanıt süresinde ölçtüğümüz 1206 ms darboğazı kaydedildi; bu değer %5-8 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
-      "evidence": {
-        "tactic": "A",
-        "bottle_neck": "Magento",
-        "evidence_metric": 1206,
-        "delay_band_pct": "5-8",
-        "reason": {
-          "latency_ms": 1206,
-          "threshold_ms": 1200
-        },
-        "missing_security_headers": [
-          "content-security-policy",
-          "strict-transport-security",
-          "x-content-type-options",
-          "x-frame-options",
-          "referrer-policy"
-        ]
-      },
-      "measured_ms": 1206,
-      "routed_by": "tactic_router"
-    },
-    {
-      "domain": "boltech.com.tr",
-      "company": "boltech.com.tr",
-      "url": "https://boltech.com.tr/iletisim",
       "tactic": "B",
-      "hook": "boltech.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-661B36). WooCommerce altyapınızdaki checkout/event akışında kopukluk sinyali ölçüldü (%2-5 sepet kaybı risk bandı). Rapor numarası yukarıdadır.",
-      "evidence": {
-        "tactic": "B",
-        "bottle_neck": "WooCommerce",
-        "evidence_metric": 1023,
-        "delay_band_pct": "2-5",
-        "reason": {
-          "platform": "WooCommerce",
-          "checkout_signal": true
-        },
-        "missing_security_headers": [
-          "content-security-policy",
-          "strict-transport-security",
-          "x-content-type-options",
-          "x-frame-options",
-          "referrer-policy"
-        ]
-      },
-      "measured_ms": 1023,
-      "routed_by": "tactic_router"
-    },
-    {
-      "domain": "bolton.com.tr",
-      "company": "bolton.com.tr",
-      "url": "https://bolton.com.tr/tr/iletisim",
-      "tactic": "B",
-      "hook": "bolton.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-170263). Magento altyapınızdaki checkout/event akışında kopukluk sinyali ölçüldü (%2-5 sepet kaybı risk bandı). Rapor numarası yukarıdadır.",
+      "hook": "bolgemuhendislik.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-572F1D). Magento altyapınızdaki checkout/event akışında kopukluk sinyali ölçüldü (%2-5 sepet kaybı risk bandı). Rapor numarası yukarıdadır.",
       "evidence": {
         "tactic": "B",
         "bottle_neck": "Magento",
-        "evidence_metric": 283,
+        "evidence_metric": 1151,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "Magento",
@@ -744,49 +685,108 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 283,
+      "measured_ms": 1151,
       "routed_by": "tactic_router"
     },
     {
-      "domain": "texasedgeroofing.com",
-      "company": "texasedgeroofing.com",
-      "url": "https://texasedgeroofing.com/contact-us/",
+      "domain": "boltech.com.tr",
+      "company": "boltech.com.tr",
+      "url": "https://boltech.com.tr/iletisim",
       "tactic": "B",
-      "hook": "texasedgeroofing.com — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-A114BB). WooCommerce altyapınızdaki checkout/event akışında kopukluk sinyali ölçüldü (%2-5 sepet kaybı risk bandı). Rapor numarası yukarıdadır.",
+      "hook": "boltech.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-661B36). WooCommerce altyapınızdaki checkout/event akışında kopukluk sinyali ölçüldü (%2-5 sepet kaybı risk bandı). Rapor numarası yukarıdadır.",
       "evidence": {
         "tactic": "B",
         "bottle_neck": "WooCommerce",
-        "evidence_metric": 330,
+        "evidence_metric": 832,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "WooCommerce",
           "checkout_signal": true
         },
         "missing_security_headers": [
+          "content-security-policy",
           "strict-transport-security",
           "x-content-type-options",
           "x-frame-options",
-          "referrer-policy",
-          "permissions-policy"
+          "referrer-policy"
         ]
       },
-      "measured_ms": 330,
+      "measured_ms": 832,
+      "routed_by": "tactic_router"
+    },
+    {
+      "domain": "bolton.com.tr",
+      "company": "bolton.com.tr",
+      "url": "https://bolton.com.tr/tr/iletisim",
+      "tactic": "B",
+      "hook": "bolton.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-170263). Magento altyapınızdaki checkout/event akışında kopukluk sinyali ölçüldü (%2-5 sepet kaybı risk bandı). Rapor numarası yukarıdadır.",
+      "evidence": {
+        "tactic": "B",
+        "bottle_neck": "Magento",
+        "evidence_metric": 274,
+        "delay_band_pct": "2-5",
+        "reason": {
+          "platform": "Magento",
+          "checkout_signal": true
+        },
+        "missing_security_headers": [
+          "content-security-policy",
+          "strict-transport-security",
+          "x-content-type-options",
+          "x-frame-options",
+          "referrer-policy"
+        ]
+      },
+      "measured_ms": 274,
+      "routed_by": "tactic_router"
+    },
+    {
+      "domain": "texasedgeroofing.com",
+      "company": "texasedgeroofing.com",
+      "url": "https://texasedgeroofing.com/contact-us/",
+      "tactic": "C",
+      "hook": "texasedgeroofing.com — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-A114BB). HTTP/header altyapınızda kritik koruma eksikleri tespit edildi. Rapor numarası yukarıdadır.",
+      "evidence": {
+        "tactic": "C",
+        "bottle_neck": "performance",
+        "evidence_metric": 0,
+        "delay_band_pct": "2-5",
+        "reason": {
+          "missing_headers": [
+            "content-security-policy",
+            "strict-transport-security",
+            "x-content-type-options",
+            "x-frame-options",
+            "referrer-policy"
+          ],
+          "header_count": 0,
+          "has_csp": false
+        },
+        "missing_security_headers": [
+          "content-security-policy",
+          "strict-transport-security",
+          "x-content-type-options",
+          "x-frame-options",
+          "referrer-policy"
+        ]
+      },
+      "measured_ms": null,
       "routed_by": "tactic_router"
     },
     {
       "domain": "duzayak.com.tr",
       "company": "duzayak.com.tr",
       "url": "https://duzayak.com.tr/fr/contact",
-      "tactic": "A",
-      "hook": "duzayak.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-6DEE11). Sitenizin yanıt süresinde ölçtüğümüz 4047 ms darboğazı kaydedildi; bu değer %10-12 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
+      "tactic": "B",
+      "hook": "duzayak.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-6DEE11). WooCommerce altyapınızdaki checkout/event akışında kopukluk sinyali ölçüldü (%2-5 sepet kaybı risk bandı). Rapor numarası yukarıdadır.",
       "evidence": {
-        "tactic": "A",
+        "tactic": "B",
         "bottle_neck": "WooCommerce",
-        "evidence_metric": 4047,
-        "delay_band_pct": "10-12",
+        "evidence_metric": 1099,
+        "delay_band_pct": "2-5",
         "reason": {
-          "latency_ms": 4047,
-          "threshold_ms": 1200
+          "platform": "WooCommerce",
+          "checkout_signal": true
         },
         "missing_security_headers": [
           "content-security-policy",
@@ -796,23 +796,23 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 4047,
+      "measured_ms": 1099,
       "routed_by": "tactic_router"
     },
     {
       "domain": "bizimkofte.com.tr",
       "company": "bizimkofte.com.tr",
       "url": "https://www.bizimkofte.com.tr/iletisim",
-      "tactic": "A",
-      "hook": "bizimkofte.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-2FCCA8). Sitenizin yanıt süresinde ölçtüğümüz 1212 ms darboğazı kaydedildi; bu değer %5-8 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
+      "tactic": "B",
+      "hook": "bizimkofte.com.tr — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-2FCCA8). Magento altyapınızdaki checkout/event akışında kopukluk sinyali ölçüldü (%2-5 sepet kaybı risk bandı). Rapor numarası yukarıdadır.",
       "evidence": {
-        "tactic": "A",
+        "tactic": "B",
         "bottle_neck": "Magento",
-        "evidence_metric": 1212,
-        "delay_band_pct": "5-8",
+        "evidence_metric": 1143,
+        "delay_band_pct": "2-5",
         "reason": {
-          "latency_ms": 1212,
-          "threshold_ms": 1200
+          "platform": "Magento",
+          "checkout_signal": true
         },
         "missing_security_headers": [
           "content-security-policy",
@@ -822,7 +822,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 1212,
+      "measured_ms": 1143,
       "routed_by": "tactic_router"
     },
     {
@@ -834,7 +834,7 @@
       "evidence": {
         "tactic": "C",
         "bottle_neck": "performance",
-        "evidence_metric": 398,
+        "evidence_metric": 303,
         "delay_band_pct": "2-5",
         "reason": {
           "missing_headers": [
@@ -855,7 +855,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 398,
+      "measured_ms": 303,
       "routed_by": "tactic_router"
     },
     {
@@ -867,7 +867,7 @@
       "evidence": {
         "tactic": "C",
         "bottle_neck": "performance",
-        "evidence_metric": 107,
+        "evidence_metric": 61,
         "delay_band_pct": "2-5",
         "reason": {
           "missing_headers": [
@@ -886,30 +886,23 @@
           "permissions-policy"
         ]
       },
-      "measured_ms": 107,
+      "measured_ms": 61,
       "routed_by": "tactic_router"
     },
     {
       "domain": "studioks.net",
       "company": "studioks.net",
       "url": "https://www.studioks.net/en/contact-us/",
-      "tactic": "C",
-      "hook": "studioks.net — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-21B8A8). HTTP/header altyapınızda kritik koruma eksikleri tespit edildi. Rapor numarası yukarıdadır.",
+      "tactic": "A",
+      "hook": "studioks.net — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-21B8A8). Sitenizin yanıt süresinde ölçtüğümüz 1859 ms darboğazı kaydedildi; bu değer %5-8 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
       "evidence": {
-        "tactic": "C",
+        "tactic": "A",
         "bottle_neck": "performance",
-        "evidence_metric": 1145,
-        "delay_band_pct": "2-5",
+        "evidence_metric": 1859,
+        "delay_band_pct": "5-8",
         "reason": {
-          "missing_headers": [
-            "content-security-policy",
-            "strict-transport-security",
-            "x-frame-options",
-            "referrer-policy",
-            "permissions-policy"
-          ],
-          "header_count": 10,
-          "has_csp": false
+          "latency_ms": 1859,
+          "threshold_ms": 1200
         },
         "missing_security_headers": [
           "content-security-policy",
@@ -919,7 +912,7 @@
           "permissions-policy"
         ]
       },
-      "measured_ms": 1145,
+      "measured_ms": 1859,
       "routed_by": "tactic_router"
     },
     {
@@ -931,7 +924,7 @@
       "evidence": {
         "tactic": "B",
         "bottle_neck": "WooCommerce",
-        "evidence_metric": 83,
+        "evidence_metric": 177,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "WooCommerce",
@@ -945,7 +938,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 83,
+      "measured_ms": 177,
       "routed_by": "tactic_router"
     },
     {
@@ -957,7 +950,7 @@
       "evidence": {
         "tactic": "C",
         "bottle_neck": "performance",
-        "evidence_metric": 691,
+        "evidence_metric": 693,
         "delay_band_pct": "2-5",
         "reason": {
           "missing_headers": [
@@ -978,7 +971,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 691,
+      "measured_ms": 693,
       "routed_by": "tactic_router"
     },
     {
@@ -990,7 +983,7 @@
       "evidence": {
         "tactic": "B",
         "bottle_neck": "WooCommerce",
-        "evidence_metric": 424,
+        "evidence_metric": 365,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "WooCommerce",
@@ -1004,7 +997,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 424,
+      "measured_ms": 365,
       "routed_by": "tactic_router"
     },
     {
@@ -1012,14 +1005,14 @@
       "company": "accutrak.biz",
       "url": "https://accutrak.biz/contact-us/",
       "tactic": "A",
-      "hook": "accutrak.biz — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-67349C). Sitenizin yanıt süresinde ölçtüğümüz 3911 ms darboğazı kaydedildi; bu değer %10-12 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
+      "hook": "accutrak.biz — Altyapı Güvenlik ve Performans Bildirimi (Ref: RPT-67349C). Sitenizin yanıt süresinde ölçtüğümüz 2658 ms darboğazı kaydedildi; bu değer %8-10 hız kaybı bandına karşılık geliyor. Rapor numarası yukarıdadır.",
       "evidence": {
         "tactic": "A",
         "bottle_neck": "WooCommerce",
-        "evidence_metric": 3911,
-        "delay_band_pct": "10-12",
+        "evidence_metric": 2658,
+        "delay_band_pct": "8-10",
         "reason": {
-          "latency_ms": 3911,
+          "latency_ms": 2658,
           "threshold_ms": 1200
         },
         "missing_security_headers": [
@@ -1030,7 +1023,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 3911,
+      "measured_ms": 2658,
       "routed_by": "tactic_router"
     },
     {
@@ -1042,7 +1035,7 @@
       "evidence": {
         "tactic": "B",
         "bottle_neck": "Shopify",
-        "evidence_metric": 842,
+        "evidence_metric": 837,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "Shopify",
@@ -1056,7 +1049,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 842,
+      "measured_ms": 837,
       "routed_by": "tactic_router"
     },
     {
@@ -1068,7 +1061,7 @@
       "evidence": {
         "tactic": "C",
         "bottle_neck": "performance",
-        "evidence_metric": 205,
+        "evidence_metric": 157,
         "delay_band_pct": "2-5",
         "reason": {
           "missing_headers": [
@@ -1089,7 +1082,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 205,
+      "measured_ms": 157,
       "routed_by": "tactic_router"
     },
     {
@@ -1101,7 +1094,7 @@
       "evidence": {
         "tactic": "B",
         "bottle_neck": "Magento",
-        "evidence_metric": 464,
+        "evidence_metric": 74,
         "delay_band_pct": "2-5",
         "reason": {
           "platform": "Magento",
@@ -1115,7 +1108,7 @@
           "referrer-policy"
         ]
       },
-      "measured_ms": 464,
+      "measured_ms": 74,
       "routed_by": "tactic_router"
     }
   ]
