@@ -173,4 +173,10 @@ def _run_provider_verification(pact_path: Path) -> None:
     with requests.post("http://127.0.0.1:8080/api/v1/delivery/jobs", json={"client_id": "x"}) as unauth:
         assert unauth.status_code == 401
     srv.should_exit = True
-    server_thread.join(timeout=5)
+    server_thread.join(timeout=10)
+    # Ensure thread has terminated; if not, try once more
+    if server_thread.is_alive():
+        srv.should_exit = True
+        server_thread.join(timeout=5)
+    # Force garbage collection to clean up any remaining resources
+    gc.collect()
