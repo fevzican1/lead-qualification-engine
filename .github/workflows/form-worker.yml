@@ -63,7 +63,7 @@ jobs:
         with:
           name: form-worker-results
           path: results.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 3
 
       - name: Push submitted leads to Oracle ingest API

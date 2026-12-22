@@ -19,7 +19,6 @@ EXPECTED_CRONS: dict[str, str | None] = {
     "discover-cc-eu.yml": "14 0,4,8,12,16,20 * * *",          # 4 saat, :14
     "discover-cc-global.yml": "23 1,5,9,13,17,21 * * *",      # 4 saat, :23
     "discover-cc-platform.yml": "29 2,6,10,14,18,22 * * *",   # 4 saat, :29
-    "discover-cc-tr.yml": "37 3,7,11,15,19,23 * * *",         # 4 saat, :37
     "discover.yml": "43 0,4,8,12,16,20 * * *",                # 4 saat, :43
     "discover-tranco-sitemap.yml": "8 */3 * * *",             # 3 saat, :08
     "harvest-shard.yml": None,                                # zincir parçası — schedule YOK
@@ -32,8 +31,7 @@ EXPECTED_CRONS: dict[str, str | None] = {
 }
 
 FLEET_FILES = ["discover.yml", "discover-cc-eu.yml", "discover-cc-global.yml",
-               "discover-cc-platform.yml", "discover-cc-tr.yml",
-               "discover-tranco-sitemap.yml"]
+               "discover-cc-platform.yml", "discover-tranco-sitemap.yml"]
 
 
 @pytest.mark.parametrize("filename", list(EXPECTED_CRONS))

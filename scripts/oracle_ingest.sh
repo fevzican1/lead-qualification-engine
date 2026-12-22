@@ -5,13 +5,41 @@ set -euo pipefail
 # This script is called from GitHub Actions form-worker.yml
 
 if [ ! -s results.json ]; then
-  echo "No results — nothing to push"
+  echo "::error::results.json is missing or empty"
+  exit 1
+fi
+
+EXPECTED_SUBMITTED="$(python - <<'PY'
+import json
+from pathlib import Path
+
+payload = json.loads(Path("results.json").read_text(encoding="utf-8"))
+if not isinstance(payload, dict) or not isinstance(payload.get("leads"), list):
+    raise SystemExit("results.json must contain a leads array")
+
+leads = payload["leads"]
+if any(not isinstance(lead, dict) for lead in leads):
+    raise SystemExit("results.json leads must all be objects")
+if any(lead.get("status") not in {"submitted", "submitted_confirmed"} for lead in leads):
+    raise SystemExit("results.json contains a lead without a submitted status")
+if any(not str(lead.get("url") or "").startswith(("http://", "https://")) for lead in leads):
+    raise SystemExit("results.json contains a submitted lead without a valid URL")
+
+expected = payload.get("submitted")
+if isinstance(expected, bool) or not isinstance(expected, int) or expected != len(leads):
+    raise SystemExit("results.json submitted count does not match its leads array")
+print(expected)
+PY
+)"
+
+if [ "$EXPECTED_SUBMITTED" -eq 0 ]; then
+  echo "No submitted leads — nothing to push"
   exit 0
 fi
 
 if [ -z "${ORACLE_HOST:-}" ] || [ -z "${ORACLE_SSH_KEY:-}" ]; then
-  echo "Oracle secrets missing — results stay in artifact only"
-  exit 0
+  echo "::error::Oracle host/key secrets are missing; submitted results were not ingested"
+  exit 1
 fi
 
 USER="${ORACLE_USER:-ubuntu}"
@@ -27,13 +55,40 @@ scp -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=y
   -o ConnectTimeout=12 -o BatchMode=yes \
   results.json "${USER}@${ORACLE_HOST}:/tmp/form_worker_results.json"
 
-# Execute Oracle ingest
+# Execute Oracle ingest and retain its response for completeness verification.
+RESPONSE="$(
 ssh -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
   -o ConnectTimeout=12 -o BatchMode=yes \
-  "${USER}@${ORACLE_HOST}" \
-  "TOKEN=\$(grep '^INGEST_API_TOKEN=' /opt/devsolve/.env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r' | tr -d '\"'); \
+  "${USER}@${ORACLE_HOST}" 'bash -s' <<'REMOTE'
+set -euo pipefail
+TOKEN="$(
+  awk -F= '$1 == "INGEST_API_TOKEN" {sub(/^[^=]*=/, ""); gsub(/\r|"/, ""); print; exit}' \
+    /opt/devsolve/.env 2>/dev/null
+)"
+if [ -z "$TOKEN" ]; then
+  echo "INGEST_API_TOKEN is missing from /opt/devsolve/.env" >&2
+  exit 1
+fi
 curl -fsS -X POST http://127.0.0.1:8787/api/v1/ingest/results \
-  -H \"Authorization: Bearer \${TOKEN}\" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H 'Content-Type: application/json' \
-  --data-binary @/tmp/form_worker_results.json \
-  && echo 'INGEST_RESULTS_OK'"
+  --data-binary @/tmp/form_worker_results.json
+REMOTE
+)"
+printf '%s\n' "$RESPONSE"
+
+python - "$EXPECTED_SUBMITTED" "$RESPONSE" <<'PY'
+import json
+import sys
+
+expected = int(sys.argv[1])
+response = json.loads(sys.argv[2])
+if not isinstance(response, dict) or response.get("ok") is not True:
+    raise SystemExit("Oracle ingest did not confirm success")
+if response.get("merged") != expected or response.get("submitted") != expected:
+    raise SystemExit(
+        f"Oracle ingest was incomplete: expected {expected}, "
+        f"merged={response.get('merged')}, submitted={response.get('submitted')}"
+    )
+print(f"Oracle confirmed all {expected} submitted leads")
+PY
