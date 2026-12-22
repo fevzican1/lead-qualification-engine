@@ -62,9 +62,11 @@ def test_tenant_isolation_is_thread_safe():
     """Farklı thread'lerdeki kiracı kimlikleri karışmaz (ContextVar garantisi)."""
     clear_tenant_id()
     results: dict[str, str] = {}
+    both_started = threading.Barrier(2)
 
     def worker(tid: str):
         set_tenant_id(tid)
+        both_started.wait()
         results[tid] = get_tenant_id() or ""
         clear_tenant_id()
 

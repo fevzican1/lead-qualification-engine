@@ -13,51 +13,27 @@ Rapor gereksinimi:
 from __future__ import annotations
 
 import contextvars
-import asyncio
-import threading
 from typing import Optional
 
 # Çalışma-anında kiracı kimliğini taşıyan ContextVar (async + thread güvenli).
 _tenant_id_ctx: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
     "tenant_id", default=None
 )
-_tenant_id_thread = threading.local()
-_tenant_id_by_thread: dict[int, str] = {}
-_tenant_id_thread_lock = threading.Lock()
 
 
 def set_tenant_id(tenant_id: str) -> None:
     """İstek / arka plan görevi başladığında kiracı kimliğini bağlamına mühürler."""
-    tid = str(tenant_id).strip()
-    _tenant_id_ctx.set(tid)
-    _tenant_id_thread.tenant_id = tid
-    with _tenant_id_thread_lock:
-        _tenant_id_by_thread[threading.get_ident()] = tid
+    _tenant_id_ctx.set(str(tenant_id).strip())
 
 
 def get_tenant_id() -> Optional[str]:
     """Geçerli bağlamdaki kiracı kimliğini döner; yoksa None."""
-    try:
-        if asyncio.current_task() is not None:
-            return _tenant_id_ctx.get()
-    except RuntimeError:
-        pass
-    threaded = getattr(_tenant_id_thread, "tenant_id", None)
-    if threaded is not None:
-        return str(threaded)
-    with _tenant_id_thread_lock:
-        threaded = _tenant_id_by_thread.get(threading.get_ident())
-    if threaded is not None:
-        return str(threaded)
     return _tenant_id_ctx.get()
 
 
 def clear_tenant_id() -> None:
     """Kiracı bağlamını temizler (iş bitişinde çağrılır)."""
     _tenant_id_ctx.set(None)
-    _tenant_id_thread.tenant_id = None
-    with _tenant_id_thread_lock:
-        _tenant_id_by_thread.pop(threading.get_ident(), None)
 
 
 def require_tenant_id() -> str:
@@ -99,27 +75,15 @@ class TenantContext:
     def __init__(self, tenant_id: str) -> None:
         self.tenant_id = str(tenant_id).strip()
         self._token: Optional[contextvars.Token[Optional[str]]] = None
-        self._previous_thread_tenant: Optional[str] = None
 
     def __enter__(self) -> "TenantContext":
-        self._previous_thread_tenant = getattr(_tenant_id_thread, "tenant_id", None)
         self._token = _tenant_id_ctx.set(self.tenant_id)
-        _tenant_id_thread.tenant_id = self.tenant_id
-        with _tenant_id_thread_lock:
-            _tenant_id_by_thread[threading.get_ident()] = self.tenant_id
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
         if self._token is not None:
             _tenant_id_ctx.reset(self._token)
             self._token = None
-        _tenant_id_thread.tenant_id = self._previous_thread_tenant
-        with _tenant_id_thread_lock:
-            ident = threading.get_ident()
-            if self._previous_thread_tenant is not None:
-                _tenant_id_by_thread[ident] = self._previous_thread_tenant
-            else:
-                _tenant_id_by_thread.pop(ident, None)
 
 
 __all__ = [
