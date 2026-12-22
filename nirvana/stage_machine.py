@@ -405,6 +405,18 @@ class TenantStageMachine:
         Onay verildiğinde stage 7'ye geçer ve müşteri sohbet/domain bilgisini döner.
         """
         rec = self._get(tenant_id)
+        if (rec.patron_approved_at
+                and rec.current_stage in (Stage.STAGE_7_VLA_DELIVERY, Stage.STAGE_8_SUBSCRIPTION)):
+            return {
+                "ok": True,
+                "stage": rec.current_stage.value,
+                "patron_approved_at": rec.patron_approved_at,
+                "customer_chat_id": rec.customer_chat_id,
+                "customer_domain": rec.customer_domain,
+                "tenant_id": tenant_id,
+                "idempotent": True,
+                "message": "Patron onayı daha önce kaydedildi.",
+            }
         if not rec.patron_approval_pending:
             return {
                 "ok": False,

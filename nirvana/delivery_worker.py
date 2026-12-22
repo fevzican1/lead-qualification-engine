@@ -327,13 +327,20 @@ def start_job(chat_id: int, domain: str, service: str) -> dict[str, Any]:
     owner = domain_owner(dom, jobs)
     if owner is not None and int(owner) != int(chat_id):
         return {"ok": False, "reason": "domain_bound_to_other_chat", "owner_chat_id": int(owner)}
+    existing = next((j for j in jobs
+                     if int(j.get("chat_id") or 0) == int(chat_id)
+                     and domain_of(str(j.get("domain") or "")) == dom
+                     and j.get("service") == service
+                     and j.get("status") in ("awaiting_payment", "queued", "running")), None)
+    if existing:
+        if existing.get("status") == "awaiting_payment" and payment_verified(chat_id):
+            existing["status"] = "queued"
+            existing["queued_at"] = _utcnow()
+            save_jobs(jobs)
+        return {"ok": False, "reason": "already_active", "job": existing}
     active = [j for j in jobs if j.get("status") in ("awaiting_payment", "queued", "running")]
     if len(active) >= MAX_CONCURRENT:
         return {"ok": False, "reason": "quota_full", "active": len(active)}
-    if any(int(j.get("chat_id") or 0) == int(chat_id) and domain_of(str(j.get("domain") or "")) == dom
-           and j.get("service") == service and j.get("status") in ("awaiting_payment", "queued", "running")
-           for j in jobs):
-        return {"ok": False, "reason": "already_active"}
     job = {
         "job_id": next_job_id(jobs),
         "chat_id": int(chat_id),
@@ -346,6 +353,47 @@ def start_job(chat_id: int, domain: str, service: str) -> dict[str, Any]:
     jobs.append(job)
     save_jobs(jobs)
     return {"ok": True, "job": job, "active_count": len(active) + 1}
+
+
+def ensure_job(chat_id: int, domain: str, service: str) -> dict[str, Any]:
+    """Create one delivery job per chat/domain/service, including across retries."""
+    jobs = load_jobs()
+    dom = domain_of(domain)
+    if service not in SERVICES:
+        return {"ok": False, "reason": "unknown_service", "services": sorted(SERVICES)}
+    if not dom:
+        return {"ok": False, "reason": "no_domain"}
+    existing = next((j for j in jobs
+                     if int(j.get("chat_id") or 0) == int(chat_id)
+                     and domain_of(str(j.get("domain") or "")) == dom
+                     and j.get("service") == service), None)
+    if existing:
+        if existing.get("status") == "awaiting_payment" and payment_verified(chat_id):
+            existing["status"] = "queued"
+            existing["queued_at"] = _utcnow()
+            save_jobs(jobs)
+        return {"ok": True, "job": existing, "created": False}
+    result = start_job(chat_id, dom, service)
+    if result.get("ok"):
+        result["created"] = True
+    return result
+
+
+def cancel_jobs_for_chat(chat_id: int, *, reason: str = "refunded") -> int:
+    """Cancel queued or running work; a running service stops at its next safe point."""
+    jobs = load_jobs()
+    now = _utcnow()
+    cancelled = 0
+    for job in jobs:
+        if (int(job.get("chat_id") or 0) == int(chat_id)
+                and job.get("status") in ("awaiting_payment", "queued", "running")):
+            job["status"] = "cancelled"
+            job["cancelled_at"] = now
+            job["cancel_reason"] = reason
+            cancelled += 1
+    if cancelled:
+        save_jobs(jobs)
+    return cancelled
 
 
 def get_job(job_id: str) -> dict[str, Any] | None:
@@ -634,14 +682,25 @@ def run_batch(*, notify: bool = True, limit: int = RUN_LIMIT) -> dict[str, Any]:
     reports = load_reports()
     # Kapı 1: ödeme doğrulanmış awaiting_payment işleri kuyruğa al.
     for j in jobs:
-        if j.get("status") == "awaiting_payment" and payment_verified(int(j.get("chat_id") or 0)):
-            j["status"] = "queued"
-            j["queued_at"] = _utcnow()
+        if j.get("status") == "awaiting_payment":
+            chat_id = int(j.get("chat_id") or 0)
+            if _is_refunded(chat_id):
+                j["status"] = "cancelled"
+                j["cancelled_at"] = _utcnow()
+                j["cancel_reason"] = "refunded"
+            elif payment_verified(chat_id):
+                j["status"] = "queued"
+                j["queued_at"] = _utcnow()
     save_jobs(jobs)
 
     delivered: list[dict[str, Any]] = []
     skipped = 0
-    for j in jobs:
+    job_ids = [str(j.get("job_id") or "") for j in jobs]
+    for job_id in job_ids:
+        jobs = load_jobs()
+        j = next((row for row in jobs if row.get("job_id") == job_id), None)
+        if not j:
+            continue
         if len(delivered) >= limit:
             skipped += 1
             continue
@@ -649,9 +708,30 @@ def run_batch(*, notify: bool = True, limit: int = RUN_LIMIT) -> dict[str, Any]:
             continue
         chat_id = int(j.get("chat_id") or 0)
         if not payment_verified(chat_id):
-            j["status"] = "awaiting_payment"   # kapı: doğrulama kaybolduysa geri çek
+            if _is_refunded(chat_id):
+                j["status"] = "cancelled"
+                j["cancelled_at"] = _utcnow()
+                j["cancel_reason"] = "refunded"
+            else:
+                j["status"] = "awaiting_payment"
+            save_jobs(jobs)
             continue
+        j["status"] = "running"
+        j["started_at"] = _utcnow()
+        save_jobs(jobs)
         result = run_service(j)                # yalnız kayıtlı servis
+        jobs = load_jobs()
+        j = next((row for row in jobs if row.get("job_id") == job_id), None)
+        if not j:
+            continue
+        if j.get("status") == "cancelled" or _is_refunded(chat_id) or not payment_verified(chat_id):
+            j["status"] = "cancelled"
+            j["cancelled_at"] = _utcnow()
+            j["cancel_reason"] = j.get("cancel_reason") or (
+                "refunded" if _is_refunded(chat_id) else "payment_gate_closed"
+            )
+            save_jobs(jobs)
+            continue
         j["runs"] = int(j.get("runs") or 0) + 1
         j["last_run"] = _utcnow()
         report = {
@@ -686,4 +766,12 @@ def run_batch(*, notify: bool = True, limit: int = RUN_LIMIT) -> dict[str, Any]:
     return {"delivered": len(delivered), "skipped_over_limit": skipped,
             "reports": [r["report"]["report_id"] for r in delivered],
             "status_summary": status_summary()}
+
+
+def _is_refunded(chat_id: int) -> bool:
+    try:
+        import telegram_sessions
+        return bool(telegram_sessions.is_refunded(int(chat_id)))
+    except Exception:
+        return False
 

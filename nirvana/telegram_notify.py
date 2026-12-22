@@ -184,11 +184,9 @@ def notify_payment_confirmed(tenant_id: str, transaction_id: str,
     FLOOD_WAIT / rate-limit beklemesi onay akışını asla bloklamaz.
     """
     email_result: dict[str, Any] = {"skipped": True, "sent": False}
-    email_ready = False
     if awaiting_approval:
         try:
             import owner_email as _oe
-            email_ready = bool(_oe.email_configured())
             chat_int = None
             try:
                 if chat_id is not None and str(chat_id).lstrip("-").isdigit():
@@ -201,22 +199,18 @@ def notify_payment_confirmed(tenant_id: str, transaction_id: str,
         except Exception as exc:  # noqa: BLE001 — e-posta hatasi akisi durdurmaz
             logger.warning("Onay e-postasi gonderilemedi: %s", exc)
             email_result = {"sent": False, "detail": f"{type(exc).__name__}: {str(exc)[:120]}"}
-    try:
-        import owner_email as _oe2
-        email_ready = email_ready or bool(_oe2.email_configured())
-    except Exception:  # noqa: BLE001
-        pass
 
     timestamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    target_chat = chat_id or _owner_chat_id()
+    target_chat = _owner_chat_id()
     template = (PAYMENT_CONFIRMED_TEMPLATE_TR if awaiting_approval
                 else DELIVERY_STARTED_TEMPLATE_TR)
     text = template.format(
         tenant_id=tenant_id, transaction_id=transaction_id,
         job_id=job_id, timestamp=timestamp,
         owner_email=getattr(config, "OWNER_EMAIL", ""))
-    tg_result: dict[str, Any] = {"queued": False, "reason": "telegram_backup_only_when_email_configured"}
-    if email_ready and target_chat:
+    tg_result: dict[str, Any] = {"queued": False, "reason": "no_owner_telegram_chat"}
+    email_ok = bool(email_result.get("sent")) if awaiting_approval else False
+    if target_chat and (not awaiting_approval or not email_ok):
         tg_result = _telegram_backup_async(target_chat, text)
     email_ok = bool(email_result.get("sent")) if awaiting_approval else None
     result: dict[str, Any] = {

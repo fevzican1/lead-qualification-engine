@@ -1153,6 +1153,8 @@ async def _worker_loop(idx, queue):
                     # fatura talebi (link_req, soru formu dahil). Musteriye link
                     # deterministik gider; sahibe oturum linkiyle yuksek oncelikli
                     # bildirim duser (kacirilan musteri = kayip ciro).
+                    # This is payment intent, not settlement: signed approval email
+                    # is issued only after stage6_payment_verified confirms payment.
                     link = ""
                     try:
                         from nirvana import payment as pm  # type: ignore

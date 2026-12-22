@@ -928,25 +928,91 @@ async def cmd_verifypayment(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     if not _financial_owner(update):
         return
     try:
-        chat, amount, currency, reference = context.args
-        telegram_sessions.verify_payment(int(chat), amount=int(amount), currency=currency.upper(),
-                                         reference=reference, owner_id=update.effective_user.id)
+        args = context.args or []
+        if len(args) not in (4, 5):
+            raise ValueError("expected CHATID AMOUNT CURRENCY REFERENCE [TENANT_ID]")
+        chat, amount, currency, reference = args[:4]
+        chat_id = int(chat)
     except (ValueError, TypeError):
         await update.message.reply_text(
             "Payoneer panelinde yerleşmiş ödemeyi kontrol ettikten sonra: "
-            "/verifypayment CHATID 5000 EUR ISLEM_REFERANSI. Talep tutarı eşleşmeli; referans tek kullanımlık.")
+            "/verifypayment CHATID 5000 EUR ISLEM_REFERANSI [TENANT_ID]. "
+            "Stage 6 tenant'ı bulunmalı; talep tutarı eşleşmeli ve referans tek kullanımlık olmalı.")
         return
-    await update.message.reply_text("Sahip doğrulaması kaydedildi. Teslimat için şimdi /onayla TENANT_ID [CHAT_ID] yazın.")
-    # DeepSeek Success Alert: ödeme doğrulandığında owner'a Telegram bildirimi.
-    # Teslimat işçisi otomatik BAŞLAMAZ — patron /onayla ile başlar.
-    row = telegram_sessions._row(int(chat))
-    who = str(row.get("company") or row.get("host") or "—")
-    await asyncio.to_thread(
-        owner_notify.send,
-        f"🎉 SATIŞ KAPANDI!\n"
-        f"💰 Tutar: {amount} {currency.upper()}\n"
-        f"🌎 Müşteri: {who}\n"
-        f"⚙️ Durum: Ödeme onaylandı — teslimat için patron /onayla TENANT_ID [CHAT_ID] komutu bekleniyor."
+    row = telegram_sessions._row(chat_id)
+    brief = _briefs.get(chat_id) or {}
+    tenant_id = str((args[4] if len(args) == 5 else "") or
+                    row.get("tenant_id") or brief.get("tenant_id") or "").strip()
+    from nirvana.b2b_orchestrator import orchestrator
+    orch = orchestrator()
+    if not tenant_id:
+        for tid, tenant_state in (orch._state.get("tenants") or {}).items():
+            rec = orch._stage_machine.get_state(str(tid)) or {}
+            try:
+                linked_chat = int(rec.get("customer_chat_id") or tenant_state.get("chat_id") or 0)
+            except (TypeError, ValueError):
+                linked_chat = 0
+            if linked_chat == chat_id and rec.get("current_stage") == "stage_6_payment_verified":
+                tenant_id = str(tid)
+                break
+    if not tenant_id:
+        await update.message.reply_text(
+            "İmzalı onay e-postası için mevcut Stage 6 TENANT_ID gerekli. "
+            "Komutu /verifypayment CHATID 5000 EUR REFERANS TENANT_ID biçiminde kullanın."
+        )
+        return
+    rec = orch._stage_machine.get_state(tenant_id) or {}
+    tenant_state = (orch._state.get("tenants") or {}).get(tenant_id) or {}
+    if rec.get("current_stage") != "stage_6_payment_verified":
+        await update.message.reply_text(
+            f"Tenant {tenant_id} Stage 6 ödeme onayı beklemiyor; ödeme doğrulanmadı."
+        )
+        return
+    from nirvana.forget_guard import domain_of
+    domain = domain_of(str(
+        brief.get("host") or brief.get("target_domain") or brief.get("domain")
+        or row.get("host") or row.get("domain") or rec.get("customer_domain")
+        or tenant_state.get("domain") or ""
+    ))
+    if not domain:
+        await update.message.reply_text(
+            "Stage 6 onay e-postası için müşteri domain'i bulunamadı; ödeme doğrulanmadı."
+        )
+        return
+    try:
+        telegram_sessions.verify_payment(
+            chat_id,
+            amount=int(amount),
+            currency=currency.upper(),
+            reference=reference,
+            owner_id=update.effective_user.id,
+        )
+    except (ValueError, TypeError):
+        await update.message.reply_text(
+            "Payoneer panelinde yerleşmiş ödeme talep tutarıyla eşleşmeli; "
+            "işlem referansı tek kullanımlık olmalıdır."
+        )
+        return
+    result = await asyncio.to_thread(
+        orch.stage6_payment_verified,
+        tenant_id,
+        payment_info={"amount": int(amount), "currency": currency.upper(),
+                      "reference": reference},
+        reference=reference,
+        chat_id=chat_id,
+        domain=domain,
+    )
+    if not result.get("ok"):
+        await update.message.reply_text(
+            "Ödeme doğrulama kaydı tamamlanamadı; patron onay e-postası oluşturulmadı. "
+            f"Tenant {tenant_id}: {result.get('reason') or 'Stage 6 aşaması gerekli'}."
+        )
+        return
+    email_sent = bool((result.get("payment_notification") or {}).get("email", {}).get("sent"))
+    await update.message.reply_text(
+        f"Ödeme doğrulandı — {tenant_id}. İmzalı ONAYLA/İADE e-postası "
+        f"{'gönderildi' if email_sent else 'gönderilemedi; SMTP durumunu kontrol edin'}. "
+        "Teslimat, imzalı ONAYLA bağlantısı tıklanana kadar başlamaz."
     )
 
 

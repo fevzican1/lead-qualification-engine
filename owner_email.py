@@ -437,27 +437,27 @@ def _apply_action(payload: dict[str, Any], *, source: str) -> dict[str, Any]:
                 out["reason"] = "chat_missing"
                 return out
             _ts.mark_refund(int(chat))
-            try:
-                from nirvana.b2b_orchestrator import orchestrator, _load_pipeline_state
-                orch = orchestrator()
-                # Bayat in-memory state'i tazele (refund mutasyonu oncesi).
-                orch._state = _load_pipeline_state()
-                tstate = orch._state.setdefault("tenants", {}).setdefault(tenant, {})
-                tstate["delivery_approved"] = False
-                tstate["refunded"] = True
-                tstate["refunded_at"] = _iso()
-                tstate["patron_approval_pending"] = False
-                try:
-                    from nirvana.b2b_orchestrator import _save_pipeline_state
-                    _save_pipeline_state(orch._state)
-                except Exception:  # noqa: BLE001
-                    pass
-            except Exception:  # noqa: BLE001
-                logger.debug("orchestrator iade durumu guncellenemedi", exc_info=True)
+            from nirvana import delivery_worker as _dw
+            cancelled_jobs = _dw.cancel_jobs_for_chat(int(chat), reason="owner_refund")
+            from nirvana.b2b_orchestrator import (
+                _load_pipeline_state,
+                _save_pipeline_state,
+                orchestrator,
+            )
+            orch = orchestrator()
+            orch._state = _load_pipeline_state()
+            tstate = orch._state.setdefault("tenants", {}).setdefault(tenant, {})
+            tstate["delivery_approved"] = False
+            tstate["refunded"] = True
+            tstate["is_refunded"] = True
+            tstate["refunded_at"] = _iso()
+            tstate["patron_approval_pending"] = False
+            _save_pipeline_state(orch._state)
             out["ok"] = True
             out["reason"] = "refund_applied"
             out["fulfillment_ready"] = bool(_ts.fulfillment_ready(int(chat)))
             out["is_refunded"] = bool(_ts.is_refunded(int(chat)))
+            out["cancelled_jobs"] = cancelled_jobs
         except Exception as exc:  # noqa: BLE001
             logger.exception("E-posta IADE uygulanamadi tenant=%s", tenant)
             out["reason"] = f"refund_error:{type(exc).__name__}:{str(exc)[:160]}"
