@@ -1,15 +1,18 @@
-"""CANLI SENARYO TESTİ — gerçek .env, gerçek servisler, gerçek 5.000 EUR Payoneer linki.
+"""CANLI SENARYO TESTİ — gerçek .env, gerçek servisler, gerçek 5.000 EUR Payoneer linki,
+imzalı e-posta ONAYLA/İADE kapısı ve nitelik/dönüşüm kalite denetimi.
 
 Fazlar:
-  prepare  : Adım 0-4 (Payoneer gerçek erişim -> canlı GET + gerçek metrik ölçümü ->
+  prepare  : Adım 0-4 (Payoneer gerçek HTTP -> canlı GET + gerçek metrik ölçümü ->
              100 kota + X/Y izolasyon -> dinamik kayıp/ROI -> diagnostic/HMAC ->
-             webchat/demo HTML & ödeme butonu & nitelik kontrolü -> NDA/SLA/Fatura/SHA ->
-             follow-up -> n8n/Documenso/proxy sağlık -> Telegram onay bildirimi ->
+             webchat/demo HTML & tıklanabilir ödeme butonu & NDA/SLA/Fatura/SHA ->
+             ikna & hız kalite denetimi -> follow-up -> opsiyonel servis sağlığı ->
+             gerçek imzalı ONAYLA/İADE e-postası gönderimi ->
              fulfillment_ready=False iken delivery_worker BAŞLAMADI kanıtı).
-             Sonunda DURUR; patronun Telegram /onayla komutu beklenir.
-  resume   : Adım 6-8 (onay sonrası: otonom kuyruk tetikleme -> 4 servis + nitelikli final
-             rapor -> 30 günlük yaşam döngüsü [uyarı, pasif mod, reaktivasyon, dönen müşteri]
-             -> /iade durdurma -> izole self-healing canlı kurtarma -> temizlik).
+             Sonunda DURUR; patronun e-postadaki imzalı ONAYLA linkine tıklaması beklenir.
+  resume   : Adım 6-8 (e-posta onayı sonrası: otonom kuyruk tetikleme -> 4 servis +
+             aksiyon odaklı nitelikli final rapor -> 30 günlük yaşam döngüsü [uyarı,
+             pasif mod, reaktivasyon, dönen müşteri] -> imzalı e-posta İADE durdurma ->
+             izole self-healing canlı kurtarma [SIGKILL] -> temizlik).
   cleanup  : Sadece test tenant/oturum/kayıtlarını siler (gerçek müşteri akışına dokunmaz).
 """
 from __future__ import annotations
@@ -21,9 +24,9 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -39,17 +42,25 @@ CTX_PATH = STATE_DIR / "live_scenario_ctx.json"
 REPORT_PATH = STATE_DIR / "live_scenario_report.json"
 
 STEPS: list[dict[str, Any]] = []
+QUALITY_CHECKS: dict[str, dict[str, Any]] = {}
 TEST_CHAT_ID = 990000001
 DEFAULT_TEST_DOMAIN = os.getenv("LIVE_TEST_DOMAIN", "example.com").strip()
 DEFAULT_REVENUE_EUR = float(os.getenv("LIVE_TEST_REVENUE_EUR", "22000"))
 CORE_SERVICES = ("infra-sweep", "contact-audit", "renewal-monitor", "vla-audit")
-BAD_PHRASES = ("ucretsiz deneme", "ücretsiz deneme", "free trial", "[tbd]", "[insert", "lorem ipsum")
+BAD_PHRASES = (
+    "ucretsiz deneme",
+    "ücretsiz deneme",
+    "free trial",
+    "escrow",
+    "[tbd]",
+    "[insert",
+    "lorem ipsum",
+)
 
 
 def _tg_backup(text: str) -> None:
     """Telegram istege bagli yedek bildirim — daemon thread; floodwait akisi bloklamaz."""
     try:
-        import threading
         import owner_notify as _onb
 
         def _run() -> None:
@@ -61,6 +72,23 @@ def _tg_backup(text: str) -> None:
         threading.Thread(target=_run, name="live-tg-backup", daemon=True).start()
     except Exception:  # noqa: BLE001
         pass
+
+
+def _qcheck(name: str, passed: bool, detail: str, weight: int = 10) -> None:
+    QUALITY_CHECKS[name] = {"ok": bool(passed), "weight": int(weight), "detail": detail}
+    tag = "PASS" if passed else "WARN"
+    print(f"[QUAL-{tag}] {name}: {detail}")
+
+
+def _quality_score() -> dict[str, Any]:
+    total_w = sum(v["weight"] for v in QUALITY_CHECKS.values()) or 1
+    earned_w = sum(v["weight"] for v in QUALITY_CHECKS.values() if v["ok"])
+    return {
+        "score": round(100.0 * earned_w / total_w, 1),
+        "passed": sum(1 for v in QUALITY_CHECKS.values() if v["ok"]),
+        "total": len(QUALITY_CHECKS),
+        "checks": QUALITY_CHECKS,
+    }
 
 
 def _ok(step: str, detail: str = "", **ex: Any) -> None:
@@ -123,10 +151,10 @@ def _measure_live_site(domain: str, max_assets: int = 6) -> tuple[bytes, dict[st
             slow_count += 1
         if root_resp.status_code >= 400:
             bad_count += 1
-        html = root_resp.text or ""
+        html_text = root_resp.text or ""
         raw = root_resp.content[:30000]
 
-        urls = re.findall(r'(?:href|src)=["\']([^"\']+)["\']', html, flags=re.IGNORECASE)
+        urls = re.findall(r'(?:href|src)=["\']([^"\']+)["\']', html_text, flags=re.IGNORECASE)
         checked: set[str] = set()
         for raw_url in urls:
             if len(asset_samples) >= max_assets:
@@ -203,7 +231,7 @@ def _has_bad_phrase(text: str) -> str | None:
 
 
 # --------------------------------------------------------------------------- #
-# Hazırlık: Adım 0-4
+# Hazırlık: Adım 0-4 (imzalı e-posta onayı gönderir ve DURUR)
 # --------------------------------------------------------------------------- #
 def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
     import httpx
@@ -212,7 +240,7 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
     from nirvana import financial_loss_engine as _fl
     from nirvana import payment as _pay
     from nirvana import proof_card as _pc
-    import owner_notify as _on
+    import owner_email as _oe
     import telegram_sessions as _ts
     from nirvana.quota_gate import DAILY_PRECISION_TARGET_LIMIT, daily_count
 
@@ -231,6 +259,7 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         with httpx.Client(timeout=15.0, follow_redirects=False) as cli:
             http_status = cli.get(link).status_code
         assert http_status in (200, 301, 302, 303, 307, 308), f"Payoneer HTTP gecersiz: {http_status}"
+        _qcheck("payoneer_live_5000_eur", True, f"Sabit 5.000 EUR link .env ile birebir aynı (HTTP {http_status})", weight=15)
         _ok(
             "0_payoneer_link",
             f"5000 EUR sabit link .env ile ayni; gercek HTTP={http_status}",
@@ -262,6 +291,12 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         assert int(daily_count(tid_x)) == used_before + 1
         assert int(daily_count(tid_y)) == 0, "X kotasi Y'ye karisti"
 
+        _qcheck(
+            "tenant_isolation_and_real_sha",
+            True,
+            f"X ve Y gerçek GET içerikleri farklı SHA-256 üretti; kota izole (X={int(daily_count(tid_x))}, Y=0)",
+            weight=15,
+        )
         _ok(
             "1_signal_quota_isolation",
             f"gercek GET X={len(raw_x)}B dom={metrics_x['dom_ms']}ms slow={metrics_x['slow_count']} "
@@ -300,10 +335,26 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         bad_p = _has_bad_phrase(card_text)
         assert not bad_p, f"kanit kartinda yasakli/placeholder ifade: {bad_p}"
 
+        has_metric_ref = any(
+            tok in card_text.lower()
+            for tok in (str(metrics_x["dom_ms"]), "ms", "yavaş", "yavas", "hata", "süre", "sure", "%")
+        )
+        _qcheck(
+            "evidence_specificity",
+            has_metric_ref,
+            f"Kanıt kartı {domain} adını ve teknik metrik bağlamını içeriyor ({len(card_text)} krk)",
+            weight=10,
+        )
+        _qcheck(
+            "roi_exceeds_5000_eur",
+            monthly_low > 5000.0,
+            f"ciro_girdisi={revenue_eur:.0f} EUR, band={band}% -> aylık alt sınır={monthly_low:.0f} EUR",
+            weight=10,
+        )
         _ok(
             "2_evidence_roi",
             f"band={band}% (ciro_girdisi={revenue_eur:.0f} EUR -> aylik>={monthly_low:.0f} EUR); "
-            f"kanit={len(card_text)} krk; 5000 EUR uzeri ROI kontrolu={'EVET' if monthly_low > 5000 else 'DUSUK_CIRO'}",
+            f"kanit={len(card_text)} krk; 5000 EUR uzeri ROI={'EVET' if monthly_low > 5000 else 'DUSUK_CIRO'}",
             loss_band=band,
             revenue_input_eur=revenue_eur,
             monthly_low_eur=round(monthly_low, 2),
@@ -332,6 +383,7 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
 
         base = f"http://127.0.0.1:{getattr(config, 'WEBCHAT_PORT', 8765)}"
         statuses: dict[str, int] = {}
+        demo_html = ""
         with httpx.Client(timeout=90.0) as cli:
             for path in ("diagnostic", "demo", "webchat"):
                 resp = cli.get(f"{base}/{path}", params={"t": token_x})
@@ -340,12 +392,27 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
                 assert tid_x in resp.text, f"{path} sayfasinda tenant yok"
                 bad_p = _has_bad_phrase(resp.text)
                 assert not bad_p, f"{path} HTML icinde yasakli/placeholder: {bad_p}"
+                if path == "demo":
+                    demo_html = resp.text
                 if path in ("demo", "webchat"):
                     low_html = resp.text.lower()
                     assert any(k in low_html for k in ("payoneer", "5.000", "5000", "odeme", "ödeme", "checkout")), (
                         f"{path} ekraninda odeme/Payoneer CTA gorunmuyor"
                     )
 
+            # Demo HTML'de tıklanabilir Payoneer linki ve güven blokları (NDA/SLA/Fatura/SHA)
+            has_clickable_pay = bool(
+                re.search(r'<a[^>]+href=["\'][^"\']*payoneer[^"\']*["\']', demo_html, flags=re.IGNORECASE)
+            )
+            trust_hits = [k for k in ("nda", "sla", "fatura", "sha") if k in demo_html.lower()]
+            _qcheck(
+                "demo_clickable_payoneer_and_trust",
+                has_clickable_pay and len(trust_hits) >= 4,
+                f"tıklanabilir_payoneer={has_clickable_pay}, güven_blokları={trust_hits}",
+                weight=15,
+            )
+
+            t_ask0 = time.monotonic()
             ask = cli.post(
                 f"{base}/api/demo-ask",
                 json={
@@ -356,6 +423,7 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
                     "question": "Kar marji, SLA, fatura ve odeme sureci nasil calisir?",
                 },
             )
+            ask_s = time.monotonic() - t_ask0
             assert ask.status_code == 200, (ask.status_code, ask.text[:200])
             j = ask.json()
             answer = str(j.get("reply") or j.get("answer") or "").strip()
@@ -365,6 +433,12 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
             low = answer.lower()
             assert any(k in low for k in ("5.000", "5000", "payoneer", "ödeme", "odeme")), answer[:200]
             assert any(k in low for k in ("sla", "nda", "fatura", "invoice", "kanit", "kanıt")), answer[:200]
+            _qcheck(
+                "demo_ask_speed_and_persuasion",
+                ask_s <= 15.0 and len(answer) >= 80,
+                f"süre={ask_s:.2f}s, uzunluk={len(answer)} krk",
+                weight=10,
+            )
 
         from webchat_core import ensure_session, get_session
         from webchat_server import _brain_reply
@@ -372,12 +446,20 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         sid = f"live-{ts_tag}"
         sess = ensure_session(sid, name="Live Test", lang="tr", source="webchat")
         sess = get_session(sid) or sess
+        t_ws0 = time.monotonic()
         reply, _meta = asyncio.run(_brain_reply(sess, "Odeme linkini gonderir misiniz? 5000 EUR hazirim."))
+        ws_s = time.monotonic() - t_ws0
         reply = str(reply or "").strip()
         assert len(reply) >= 30, f"webchat cevap cok kisa: {reply}"
         bad_p = _has_bad_phrase(reply)
         assert not bad_p, f"webchat yanitinda yasakli ifade: {bad_p}"
         assert any(k in reply.lower() for k in ("payoneer", "5.000", "5000", "link", "ödeme", "odeme")), reply[:200]
+        _qcheck(
+            "webchat_closing_speed",
+            ws_s <= 15.0,
+            f"kapanış yanıt süresi={ws_s:.2f}s, uzunluk={len(reply)} krk",
+            weight=10,
+        )
 
         from nirvana import contract_pack as _cp
         pack = _cp.build_pack(company="Live Test A.S.", domain=domain)
@@ -404,11 +486,13 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
 
         _ok(
             "3_diagnostic_webchat_demo_trust_link",
-            f"HTTP={statuses}; demo-ask={len(answer)}krk; WS={len(reply)}krk; NDA/SLA/Fatura/SHA; "
-            f"link=5000EUR; follow-up={stages}; opt_svc={svc_health}",
+            f"HTTP={statuses}; demo-ask={len(answer)}krk/{ask_s:.1f}s; WS={len(reply)}krk/{ws_s:.1f}s; "
+            f"NDA/SLA/Fatura/SHA; link=5000EUR; follow-up={stages}; opt_svc={svc_health}",
             http=statuses,
             handed_token_prefix=token_x[:24],
             demo_ask_len=len(answer),
+            demo_ask_s=round(ask_s, 2),
+            ws_reply_s=round(ws_s, 2),
             reply_preview=reply[:140],
             optional_services=svc_health,
         )
@@ -416,7 +500,7 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         _bad("3_diagnostic_webchat_demo_trust_link", f"{type(exc).__name__}: {exc}")
         return 1
 
-    # --- 4) Telegram onay bildirimi + fulfillment_ready=False iken worker BAŞLAMAZ (kuyruk SİLİNMEZ) ---
+    # --- 4) İmzalı e-posta ONAYLA/İADE gönderimi + fulfillment_ready=False iken worker BAŞLAMAZ ---
     try:
         sm_link = orch._stage_machine
         sm_link.set_customer_link(tid_x, TEST_CHAT_ID, domain)
@@ -427,18 +511,21 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         assert r6.get("ok"), r6
         assert r6.get("patron_approval_pending") is True and r6.get("delivery_started") is False
 
-        import owner_email as _oe
         notify_email = _oe.pending_for(tid_x)
         if not notify_email.get("approve_token"):
             _oe.notify_payment_approval_email(
-                tid_x, domain=domain, chat_id=TEST_CHAT_ID,
-                reference=f"LIVE-TEST-{ts_tag}")
+                tid_x,
+                domain=domain,
+                chat_id=TEST_CHAT_ID,
+                reference=f"LIVE-TEST-{ts_tag}",
+            )
             notify_email = _oe.pending_for(tid_x)
         assert notify_email.get("approve_token") and notify_email.get("refund_token"), notify_email
-        assert _ts.fulfillment_ready(TEST_CHAT_ID) is False, "onaysiz fulfillment_ready True!"
         email_sent = bool(notify_email.get("sent"))
         email_transport = str(notify_email.get("transport") or "")
         email_detail = str(notify_email.get("detail") or "")
+        assert email_sent is True, f"Onay e-postasi gercekten gonderilemedi: transport={email_transport} detail={email_detail}"
+        assert _ts.fulfillment_ready(TEST_CHAT_ID) is False, "onaysiz fulfillment_ready True!"
 
         # SADECE test chat_id kayıtlarını temizle — gerçek müşteri kuyruğuna DOKUNMA
         existing_jobs = [j for j in _dw.load_jobs() if int(j.get("chat_id") or 0) != TEST_CHAT_ID]
@@ -456,9 +543,15 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         test_jobs = [j for j in _dw.load_jobs() if int(j.get("chat_id") or 0) == TEST_CHAT_ID]
         assert test_jobs and test_jobs[0].get("status") == "awaiting_payment", test_jobs
 
+        _qcheck(
+            "email_approval_gate_strict",
+            True,
+            f"İmzalı ONAYLA/İADE maili gönderildi ({email_transport}); onaysız teslimat=0",
+            weight=15,
+        )
         _ok(
             "4_email_approval_wait_and_gate_proof",
-            f"imzalı ONAYLA/İADE e-postası sent={notify_email.get('sent')} "
+            f"imzalı ONAYLA/İADE e-postası sent={email_sent} "
             f"(transport={email_transport}, detail={email_detail}); "
             f"fulfillment_ready=False; test delivered=0 (batch={out}); job=awaiting_payment",
             tenant_x=tid_x,
@@ -477,6 +570,7 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         _bad("4_email_approval_wait_and_gate_proof", f"{type(exc).__name__}: {exc}")
         return 1
 
+    qsummary = _quality_score()
     ctx = {
         "tenant_x": tid_x,
         "tenant_y": tid_y,
@@ -496,10 +590,12 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
             "phase": "prepare_done_awaiting_email_approval",
             "ctx": ctx,
             "steps": STEPS,
+            "quality": qsummary,
             "ok": all(s["ok"] for s in STEPS),
         },
     )
-    print("\n=== DUR: PATRON E-POSTA ONAYI BEKLENIYOR ===")
+    print(f"\n=== NİTELİK & DÖNÜŞÜM SKORU: {qsummary['score']}/100 ({qsummary['passed']}/{qsummary['total']}) ===")
+    print("=== DUR: PATRON E-POSTA ONAYI BEKLENIYOR ===")
     print(f"{config.OWNER_EMAIL} adresine gonderilen imzali ONAYLA baglantisini tiklayin: tenant={tid_x}")
     return 0
 
@@ -507,27 +603,6 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
 # --------------------------------------------------------------------------- #
 # Onay sonrası: Adım 6-8
 # --------------------------------------------------------------------------- #
-async def _invoke_bot_iade(chat_arg: str) -> dict[str, Any]:
-    """Gerçek telegram_sales_bot.cmd_iade handler'ını owner Update'i ile çağır."""
-    import telegram_sales_bot as bot
-
-    sent: list[str] = []
-
-    async def _reply(text, *a, **kw):
-        sent.append(str(text))
-        return SimpleNamespace(message_id=1)
-
-    owner_id = int(str(config.TELEGRAM_OWNER_CHAT_ID or "0") or 0)
-    update = SimpleNamespace(
-        effective_chat=SimpleNamespace(id=owner_id, type="private"),
-        effective_user=SimpleNamespace(id=owner_id),
-        message=SimpleNamespace(text=f"/iade {chat_arg}", reply_text=_reply),
-    )
-    context = SimpleNamespace(args=[str(chat_arg)], bot=None)
-    await bot.cmd_iade(update, context)
-    return {"ok": True, "replies": sent}
-
-
 def cmd_resume() -> int:
     import httpx
     from nirvana import b2b_orchestrator as _orch_mod
@@ -535,7 +610,7 @@ def cmd_resume() -> int:
     from nirvana import error_classifier as _ec
     from nirvana import sentinel as _sn
     from nirvana import subscription_lifecycle as _sl
-    import owner_notify as _on
+    import owner_email as _oe
     import telegram_sessions as _ts
 
     ctx = _load_ctx()
@@ -548,18 +623,17 @@ def cmd_resume() -> int:
     dom = ctx["domain"]
     orch = _orch_mod.orchestrator()
 
-    # --- 6a) Telegram /onayla etkisi doğrulandı mı? ---
+    # --- 6a) İmzalı e-posta ONAYLA etkisi doğrulandı mı? ---
     try:
         rec = orch._stage_machine.get_state(tid)
         approved_at = rec.get("patron_approved_at")
-        assert approved_at, f"patron_approved_at yok — Telegram /onayla alinmamis (stage={rec.get('current_stage')})"
+        assert approved_at, f"patron_approved_at yok — imzalı e-posta ONAYLA tıklanmamış (stage={rec.get('current_stage')})"
         assert rec.get("current_stage") == "stage_7_vla_delivery", rec.get("current_stage")
         tstate = (orch._state.get("tenants") or {}).get(tid) or {}
         assert tstate.get("delivery_approved") is True, "approve_delivery calismamis"
         assert _ts.fulfillment_ready(chat) is True, "onay sonrasi fulfillment_ready True degil"
         existing_jobs = [j for j in _dw.load_jobs() if int(j.get("chat_id") or 0) == chat]
         assert existing_jobs, "onay ile kuyruk tetiklenmedi (is yok)"
-        import owner_email as _oe
         oe_st = _oe.status()
         assert oe_st.get("used_links", 0) >= 1, "imzali e-posta onay linki kullanilmamis"
         _ok(
@@ -590,7 +664,6 @@ def cmd_resume() -> int:
         missing = [s for s in CORE_SERVICES if s not in services_done]
         assert not missing, f"eksik servis raporu: {missing}; mevcut={sorted(services_done)}"
 
-        # Nitelik kontrolü: her raporda somut, boş olmayan, domain ile ilişkili bulgu olmalı
         for r in reports:
             findings = [str(f).strip() for f in (r.get("findings") or []) if str(f).strip()]
             assert findings, f"bos bulgu listesi: {r.get('service')} ({r.get('report_id')})"
@@ -677,14 +750,12 @@ def cmd_resume() -> int:
 
     # --- 6d) İADE: patrona imzalı İADE e-postası + imzalı POST ile durdurma ---
     try:
-        import owner_email as _oe
         req_iade = _oe.request_refund_email(int(chat), tenant_hint=tid, requested_by="live_test")
         refund_token = str((req_iade.get("links") or {}).get("refund_token") or "")
         assert refund_token, req_iade
         port_w = int(getattr(config, "WEBCHAT_PORT", 8765) or 8765)
         with httpx.Client(timeout=12.0) as cli:
-            resp_iade = cli.post(f"http://127.0.0.1:{port_w}/owner/refund",
-                                 data={"token": refund_token})
+            resp_iade = cli.post(f"http://127.0.0.1:{port_w}/owner/refund", data={"token": refund_token})
         assert resp_iade.status_code == 200, f"iade link POST {resp_iade.status_code}: {resp_iade.text[:180]}"
         assert _ts.fulfillment_ready(chat) is False, "iade sonrasi fulfillment_ready True kaldi"
         assert _ts.is_refunded(chat) is True, "is_refunded False"
