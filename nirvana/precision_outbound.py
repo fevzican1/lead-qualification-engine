@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from typing import Any
 from urllib.parse import urlsplit
@@ -283,7 +284,10 @@ def link_for_url(url: str) -> str:
             if _domain_of(str(row.get("domain") or "")) == dom:
                 link = str(row.get("webchat_url") or "")
                 if link.startswith("/"):
-                    base = str(getattr(config, "WEBCHAT_PUBLIC_URL", "") or "").rstrip("/")
+                    base = (
+                        os.getenv("WEBCHAT_PUBLIC_URL")
+                        or str(getattr(config, "WEBCHAT_PUBLIC_URL", "") or "")
+                    ).rstrip("/")
                     link = f"{base}{link}" if base else ""
                 return link
     except Exception:  # noqa: BLE001

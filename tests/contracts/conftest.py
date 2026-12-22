@@ -10,12 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from pact import Pact
-
-try:
-    from pact import match
-except ImportError:
-    from pact.lib import match  # type: ignore[attr-defined]
+from pact import Pact, match
 
 PACT_DIR = Path(__file__).resolve().parent.parent.parent / "pacts"
 PACT_DIR.mkdir(parents=True, exist_ok=True)
