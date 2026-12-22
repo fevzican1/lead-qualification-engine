@@ -148,7 +148,14 @@ jobs:
         run: |
           pip install ansible ansible-rulebook
       - name: Validate EDA rulebook syntax
-        run: ansible-rulebook --rulebook eda/rulebook.yml --validate
+        run: |
+          python - <<'PY'
+          import argparse
+          from ansible_rulebook.app import load_rulebook
+
+          rulesets = load_rulebook(argparse.Namespace(rulebook="eda/rulebook.yml"))
+          print(f"Validated {len(rulesets)} rule set(s)")
+          PY
       - name: Validate playbooks
         run: ansible-playbook --syntax-check eda/playbooks/remediate_delivery_worker.yml eda/playbooks/reset_payment_circuit.yml
 
