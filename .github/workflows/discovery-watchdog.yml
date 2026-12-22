@@ -1,7 +1,7 @@
 name: discovery-watchdog
 
 # GitHub scheduled workflows can stall on inactive repos. This watchdog
-# re-dispatches the five CDX fleets and publish-feed when harvest is stale.
+# re-dispatches the four non-TR CDX fleets and publish-feed when harvest is stale.
 # Superseded by discovery-pipeline.yml (kept for manual dispatch).
 on:
   schedule:
@@ -35,7 +35,6 @@ jobs:
           set -euo pipefail
           families=(
             discover-cc-longtail
-            discover-cc-tr
             discover-cc-global
             discover-cc-eu
             discover-cc-platform

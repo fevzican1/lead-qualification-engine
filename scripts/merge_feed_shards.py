@@ -20,6 +20,7 @@ if str(SCRIPT_DIR) not in sys.path:
 import cc_discover  # noqa: E402
 import domain_store  # noqa: E402
 import easy_score  # noqa: E402
+from core.premium_markets import is_turkey  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,16 @@ def _candidate(
     fallback_profile: str = "",
 ) -> dict[str, Any] | None:
     raw_url = str(row.get("url") or "").strip()
-    if not raw_url or not row.get("form_verified") or not cc_discover._keep(raw_url):
+    source = str(row.get("source") or fallback_source).casefold()
+    profile = str(row.get("profile") or fallback_profile).casefold()
+    if source == "commoncrawl-tr" or source.startswith("commoncrawl-tr-") or profile == "tr":
+        return None
+    if (
+        not raw_url
+        or is_turkey(raw_url)
+        or not row.get("form_verified")
+        or not cc_discover._keep(raw_url)
+    ):
         return None
     host = domain_store.host_of(raw_url)
     if not host:

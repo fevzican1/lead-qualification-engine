@@ -42,6 +42,16 @@ def is_tr(url: str) -> bool:
         return host.endswith(".tr")
 
 
+def is_tr_source(source: str, profile: str = "") -> bool:
+    source = (source or "").casefold()
+    profile = (profile or "").casefold()
+    return (
+        source == "commoncrawl-tr"
+        or source.startswith("commoncrawl-tr-")
+        or profile == "tr"
+    )
+
+
 def load_targets(*, min_score: int, limit: int) -> list[str]:
     rows: list[dict] = []
     sources: list[list[dict]] = []
@@ -56,9 +66,16 @@ def load_targets(*, min_score: int, limit: int) -> list[str]:
     shard_dir = ROOT / "feeds" / "shards"
     if shard_dir.exists():
         for pth in sorted(shard_dir.glob("*.json")):
+            if is_tr_source(pth.stem):
+                continue
             try:
                 data = json.loads(pth.read_text(encoding="utf-8"))
             except json.JSONDecodeError:
+                continue
+            if isinstance(data, dict) and is_tr_source(
+                str(data.get("source") or ""),
+                str(data.get("profile") or ""),
+            ):
                 continue
             src = data.get("urls") if isinstance(data, dict) else data
             sources.append([r for r in (src or []) if isinstance(r, dict)])
@@ -67,6 +84,8 @@ def load_targets(*, min_score: int, limit: int) -> list[str]:
     ranked: list[tuple[int, str]] = []
     for group in sources:
         for r in group:
+            if is_tr_source(str(r.get("source") or ""), str(r.get("profile") or "")):
+                continue
             url = _contact_of(str(r.get("url") or r.get("host") or ""))
             if not url:
                 continue

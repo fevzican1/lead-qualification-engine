@@ -5,7 +5,7 @@ name: refill-on-low
 # Superseded by discovery-pipeline.yml (kept for manual dispatch).
 on:
   schedule:
-    # Saatte 1 (dk 38 — tr fleet'inin :35 dakikasiyla cakismasin diye kaydirildi)
+    # Saatte 1 (dk 38 — fleet cron'lari arasinda cakisma olmasin diye kaydirildi)
     - cron: "38 */2 * * *"
   workflow_dispatch:
 
@@ -65,14 +65,13 @@ jobs:
             exit 0
           fi
 
-          slot=$(( ($(date -u +%M) / 6) % 5 ))
           families=(
             discover-cc-longtail
-            discover-cc-tr
             discover-cc-global
             discover-cc-eu
             discover-cc-platform
           )
+          slot=$(( ($(date -u +%M) / 6) % ${#families[@]} ))
           workflow="${families[$slot]}"
           running="$(
             gh run list --workflow "$workflow" --json status \
