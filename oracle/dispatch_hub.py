@@ -57,7 +57,6 @@ DISPATCH_MATRIX: dict[str, int] = {
     "discover-cc-eu.yml": 3 * 3600,          # CDX EU shard fleet: 3 saat
     "discover-cc-global.yml": 3 * 3600 + 1800,  # CDX global shard fleet: 3.5 saat
     "discover-cc-platform.yml": 4 * 3600,    # CDX platform shard fleet: 4 saat
-    "discover-cc-tr.yml": 3 * 3600,          # CDX TR shard fleet: 3 saat
     "discover-tranco-sitemap.yml": 4 * 3600, # tranco sitemap harvest: 4 saat
     "discovery-watchdog.yml": 30 * 60,       # discovery fleet tazelik bekçisi: 30dk
     # zincir parçaları (discovery-pipeline içinde çağrılan);
