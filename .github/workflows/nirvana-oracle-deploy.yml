@@ -84,9 +84,15 @@ jobs:
           # config.yaml: yerel Ollama model sabitleme (dis servisler pasif).
           # config/ : B2B whitelabel system prompt (llm_router dinamik okur).
           # pipeline/: otonom event dispatcher (partner_onboarded yayini tasir).
+          EXTRA_PATHS=""
+          for opt in .github pacts otel eda tests/trace; do
+            if git cat-file -e "HEAD:${opt}" 2>/dev/null; then
+              EXTRA_PATHS="${EXTRA_PATHS} ${opt}"
+            fi
+          done
           git archive -o /tmp/nirvana-deploy.tgz HEAD $TOP_PY nirvana oracle knowledge \
             templates core api services analytics config.yaml config pipeline scripts \
-            workers requirements.txt .env.example .github pacts otel eda tests/trace
+            workers requirements.txt .env.example $EXTRA_PATHS
           test -s /tmp/nirvana-deploy.tgz
           # Liste dosyaya yazılır: 'tar | grep -q' + pipefail birlikte yanlış
           # sonuç verir (grep erken çıkınca tar SIGPIPE alıp "write error" der).
