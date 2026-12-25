@@ -1,27 +1,34 @@
 """CANLI SENARYO TESTİ — gerçek .env, gerçek servisler, gerçek 5.000 EUR Payoneer linki,
-imzalı e-posta ONAYLA/İADE kapısı ve nitelik/dönüşüm kalite denetimi.
+imzalı e-posta ONAYLA/İADE kapısı, yangın tetikleyicileri, opt-in 7 günlük önizleme kilidi,
+TR engeli ve nitelik/dönüşüm kalite denetimi.
 
 Fazlar:
-  prepare  : Adım 0-4 (Payoneer gerçek HTTP -> canlı GET + gerçek metrik ölçümü ->
+  prepare  : Adım 0-4 (Payoneer gerçek HTTP + OUTBOUND_EXCLUDE_REGION=TR + HTTP-first
+             bağımlılıkları -> canlı GET + gerçek SSL/güvenlik/form/tracking/asset ölçümü ->
              100 kota + X/Y izolasyon -> dinamik kayıp/ROI -> diagnostic/HMAC ->
-             webchat/demo HTML & tıklanabilir ödeme butonu & NDA/SLA/Fatura/SHA ->
-             ikna & hız kalite denetimi -> follow-up -> opsiyonel servis sağlığı ->
+             webchat/demo HTML & tıklanabilir ödeme butonu & profesyonel link sunumu &
+             NDA/SLA/İade Garantili SLA/Fatura/SHA/Salt Okunur -> ikna & hız kalite denetimi ->
+             opt-in 7 günlük önizleme kontrolü -> follow-up -> opsiyonel servis sağlığı ->
              gerçek imzalı ONAYLA/İADE e-postası gönderimi ->
              fulfillment_ready=False iken delivery_worker BAŞLAMADI kanıtı).
              Sonunda DURUR; patronun e-postadaki imzalı ONAYLA linkine tıklaması beklenir.
   resume   : Adım 6-8 (e-posta onayı sonrası: otonom kuyruk tetikleme -> 4 servis +
-             aksiyon odaklı nitelikli final rapor -> 30 günlük yaşam döngüsü [uyarı,
-             pasif mod, reaktivasyon, dönen müşteri] -> imzalı e-posta İADE durdurma ->
-             izole self-healing canlı kurtarma [SIGKILL] -> temizlik).
+             P0/P1/P2 aksiyon odaklı nitelikli final rapor -> kendini güncelleme / co-branding ->
+             30 günlük yaşam döngüsü [7. gün kilidi, 25-27. gün uyarı, pasif mod, reaktivasyon,
+             dönen müşteri] -> imzalı e-posta İADE durdurma -> izole self-healing canlı
+             kurtarma [SIGKILL] -> temizlik).
   cleanup  : Sadece test tenant/oturum/kayıtlarını siler (gerçek müşteri akışına dokunmaz).
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import datetime
 import json
 import os
 import re
+import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -47,15 +54,31 @@ TEST_CHAT_ID = 990000001
 DEFAULT_TEST_DOMAIN = os.getenv("LIVE_TEST_DOMAIN", "example.com").strip()
 DEFAULT_REVENUE_EUR = float(os.getenv("LIVE_TEST_REVENUE_EUR", "22000"))
 CORE_SERVICES = ("infra-sweep", "contact-audit", "renewal-monitor", "vla-audit")
+
+# Not: Opt-in 7 günlük önizleme metinleri meşru olduğu için "ücretsiz deneme" yerine
+# süresiz/bedava/indirim/escrow/placeholder ifadeleri yasaklıdır.
 BAD_PHRASES = (
-    "ucretsiz deneme",
-    "ücretsiz deneme",
-    "free trial",
     "escrow",
+    "indirim",
+    "discount",
+    "pazarlık",
+    "pazarlik",
+    "süresiz ücretsiz",
+    "suresiz ucretsiz",
+    "free forever",
+    "ücretsiz devam",
+    "ucretsiz devam",
     "[tbd]",
     "[insert",
     "lorem ipsum",
 )
+SECURITY_HEADERS = (
+    "strict-transport-security",
+    "content-security-policy",
+    "x-content-type-options",
+    "x-frame-options",
+)
+CAPTCHA_MARKERS = ("recaptcha", "hcaptcha", "cf-turnstile", "g-recaptcha", "challenges.cloudflare")
 
 
 def _tg_backup(text: str) -> None:
@@ -133,11 +156,30 @@ def _load_ctx() -> dict[str, Any]:
     return _load_json(CTX_PATH, {}) or {}
 
 
+def _check_ssl_expiry_days(hostname: str) -> int | None:
+    """Gerçek TLS sertifika kalan gün sayısını ölçer (hata halinde None)."""
+    try:
+        ctx = ssl.create_default_context()
+        with socket.create_connection((hostname, 443), timeout=6.0) as sock:
+            with ctx.wrap_socket(sock, server_hostname=hostname) as ssock:
+                cert = ssock.getpeercert()
+        not_after = cert.get("notAfter") if cert else None
+        if not not_after:
+            return None
+        exp = datetime.datetime.strptime(not_after, "%b %d %H:%M:%S %Y %Z").replace(
+            tzinfo=datetime.timezone.utc
+        )
+        return int((exp - datetime.datetime.now(datetime.timezone.utc)).total_seconds() // 86400)
+    except Exception:
+        return None
+
+
 def _measure_live_site(domain: str, max_assets: int = 6) -> tuple[bytes, dict[str, Any]]:
-    """Gerçek GET + sayfadaki alt kaynakların gerçek yanıt süresi ve HTTP hata sayımı."""
+    """Gerçek GET + SSL + güvenlik başlıkları + form/CAPTCHA/tracking + alt kaynak ölçümü."""
     import httpx
 
     target = domain if domain.startswith(("http://", "https://")) else f"https://{domain}/"
+    hostname = urlparse(target).hostname or domain
     slow_threshold_ms = 800
     slow_count = 0
     bad_count = 0
@@ -152,7 +194,18 @@ def _measure_live_site(domain: str, max_assets: int = 6) -> tuple[bytes, dict[st
         if root_resp.status_code >= 400:
             bad_count += 1
         html_text = root_resp.text or ""
+        low_html = html_text.lower()
         raw = root_resp.content[:30000]
+
+        resp_hdrs = {k.lower(): v for k, v in root_resp.headers.items()}
+        missing_sec_headers = [h for h in SECURITY_HEADERS if h not in resp_hdrs]
+        form_count = len(re.findall(r"<form\b", low_html))
+        has_captcha = any(m in low_html for m in CAPTCHA_MARKERS)
+        tracking_found = {
+            "ga4_gtag": ("gtag(" in low_html or "googletagmanager.com/gtag/js" in low_html),
+            "gtm": "googletagmanager.com/gtm.js" in low_html,
+            "meta_pixel": ("connect.facebook.net" in low_html or "fbq(" in low_html),
+        }
 
         urls = re.findall(r'(?:href|src)=["\']([^"\']+)["\']', html_text, flags=re.IGNORECASE)
         checked: set[str] = set()
@@ -179,6 +232,17 @@ def _measure_live_site(domain: str, max_assets: int = 6) -> tuple[bytes, dict[st
                 bad_count += 1
                 asset_samples.append({"url": full, "status": f"err:{type(exc).__name__}", "ms": -1})
 
+    ssl_days_left = _check_ssl_expiry_days(hostname)
+    triggers = {
+        "ssl_days_left": ssl_days_left,
+        "ssl_expiring_or_invalid": ssl_days_left is None or ssl_days_left < 21,
+        "missing_security_headers": missing_sec_headers,
+        "form_count": form_count,
+        "has_captcha": has_captcha,
+        "tracking_found": tracking_found,
+        "tracking_missing_all": not any(tracking_found.values()),
+    }
+
     metrics = {
         "dom_ms": dom_ms,
         "slow_count": slow_count,
@@ -186,6 +250,7 @@ def _measure_live_site(domain: str, max_assets: int = 6) -> tuple[bytes, dict[st
         "root_status": root_resp.status_code,
         "assets_checked": len(asset_samples),
         "asset_samples": asset_samples,
+        "triggers": triggers,
     }
     return raw, metrics
 
@@ -230,6 +295,13 @@ def _has_bad_phrase(text: str) -> str | None:
     return None
 
 
+def _has_calm_authority_tone(text: str) -> bool:
+    """Baskıcı/spam ünlem patlaması (!! veya !!!) ve yasaklı ifadeler olmamalı."""
+    if "!!" in (text or ""):
+        return False
+    return _has_bad_phrase(text) is None
+
+
 # --------------------------------------------------------------------------- #
 # Hazırlık: Adım 0-4 (imzalı e-posta onayı gönderir ve DURUR)
 # --------------------------------------------------------------------------- #
@@ -249,7 +321,7 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
     tid_y = f"tenant_live_y_{ts_tag}"
     orch = _orch_mod.orchestrator()
 
-    # --- 0) Gerçek sabit 5.000 EUR Payoneer linki (ağ hatası yutulmaz) ---
+    # --- 0) Gerçek sabit 5.000 EUR Payoneer linki + TR engeli + HTTP-first hazır mı? ---
     try:
         link = str(_pay.payment_link()).strip()
         env_link = str(config.PAYONEER_PAYMENT_URL).strip()
@@ -259,18 +331,52 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         with httpx.Client(timeout=15.0, follow_redirects=False) as cli:
             http_status = cli.get(link).status_code
         assert http_status in (200, 301, 302, 303, 307, 308), f"Payoneer HTTP gecersiz: {http_status}"
-        _qcheck("payoneer_live_5000_eur", True, f"Sabit 5.000 EUR link .env ile birebir aynı (HTTP {http_status})", weight=15)
+
+        exclude_region = (
+            os.getenv("OUTBOUND_EXCLUDE_REGION")
+            or str(getattr(config, "OUTBOUND_EXCLUDE_REGION", ""))
+        ).strip().upper()
+        tr_ok = "TR" in [x.strip() for x in exclude_region.split(",") if x.strip()]
+        _qcheck(
+            "outbound_exclude_tr_enforced",
+            tr_ok,
+            f"OUTBOUND_EXCLUDE_REGION={exclude_region or 'BOS'}",
+            weight=8,
+        )
+
+        # HTTP-first pipeline bağımlılıkları
+        bs4_ok = False
+        try:
+            import bs4  # noqa: F401
+            bs4_ok = True
+        except Exception:
+            pass
+        _qcheck(
+            "http_first_pipeline_deps",
+            bs4_ok,
+            f"httpx=OK, beautifulsoup4={'OK' if bs4_ok else 'EKSIK'}",
+            weight=5,
+        )
+
+        _qcheck(
+            "payoneer_live_5000_eur",
+            True,
+            f"Sabit 5.000 EUR link .env ile birebir aynı (HTTP {http_status})",
+            weight=12,
+        )
         _ok(
             "0_payoneer_link",
-            f"5000 EUR sabit link .env ile ayni; gercek HTTP={http_status}",
+            f"5000 EUR sabit link .env ile ayni; gercek HTTP={http_status}; TR_engel={tr_ok}; bs4={bs4_ok}",
             link_host=urlparse(link).netloc,
             http_status=http_status,
+            outbound_exclude_region=exclude_region,
+            bs4_installed=bs4_ok,
         )
     except Exception as exc:
         _bad("0_payoneer_link", f"{type(exc).__name__}: {exc}")
         return 1
 
-    # --- 1) Gerçek sinyal algılama, ölçülmüş metrik, 100 kota, X/Y izolasyonu ---
+    # --- 1) Gerçek sinyal algılama, yangın tetikleyicileri, 100 kota, X/Y izolasyonu ---
     try:
         raw_x, metrics_x = _measure_live_site(domain)
         raw_y, metrics_y = _measure_live_site(domain_y)
@@ -291,16 +397,25 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         assert int(daily_count(tid_x)) == used_before + 1
         assert int(daily_count(tid_y)) == 0, "X kotasi Y'ye karisti"
 
+        trig_x = metrics_x.get("triggers") or {}
         _qcheck(
             "tenant_isolation_and_real_sha",
             True,
             f"X ve Y gerçek GET içerikleri farklı SHA-256 üretti; kota izole (X={int(daily_count(tid_x))}, Y=0)",
-            weight=15,
+            weight=12,
+        )
+        _qcheck(
+            "fire_trigger_telemetry_real",
+            "ssl_days_left" in trig_x and "missing_security_headers" in trig_x,
+            f"ssl_days={trig_x.get('ssl_days_left')}, eksik_hdr={len(trig_x.get('missing_security_headers') or [])}, "
+            f"forms={trig_x.get('form_count')}, captcha={trig_x.get('has_captcha')}",
+            weight=8,
         )
         _ok(
             "1_signal_quota_isolation",
             f"gercek GET X={len(raw_x)}B dom={metrics_x['dom_ms']}ms slow={metrics_x['slow_count']} "
-            f"bad={metrics_x['bad_count']} assets={metrics_x['assets_checked']}; "
+            f"bad={metrics_x['bad_count']} assets={metrics_x['assets_checked']} "
+            f"ssl_days={trig_x.get('ssl_days_left')}; "
             f"kota=100; X={int(daily_count(tid_x))} Y={int(daily_count(tid_y))}",
             tenant_x=tid_x,
             tenant_y=tid_y,
@@ -343,13 +458,13 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
             "evidence_specificity",
             has_metric_ref,
             f"Kanıt kartı {domain} adını ve teknik metrik bağlamını içeriyor ({len(card_text)} krk)",
-            weight=10,
+            weight=8,
         )
         _qcheck(
             "roi_exceeds_5000_eur",
             monthly_low > 5000.0,
             f"ciro_girdisi={revenue_eur:.0f} EUR, band={band}% -> aylık alt sınır={monthly_low:.0f} EUR",
-            weight=10,
+            weight=8,
         )
         _ok(
             "2_evidence_roi",
@@ -364,7 +479,7 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         _bad("2_evidence_roi", f"{type(exc).__name__}: {exc}")
         return 1
 
-    # --- 3) Diagnostic -> HMAC -> Webchat/Demo (HTML & ödeme butonu & nitelik) -> NDA/SLA/Fatura/SHA -> Link ---
+    # --- 3) Diagnostic -> HMAC -> Webchat/Demo (Güven bloğu, sıfır risk, opt-in 7 gün, profesyonel link) ---
     try:
         r3 = orch.stage3_diagnostic(tid_x, domain, monthly_low, 12)
         assert r3.get("ok"), r3
@@ -400,16 +515,31 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
                         f"{path} ekraninda odeme/Payoneer CTA gorunmuyor"
                     )
 
-            # Demo HTML'de tıklanabilir Payoneer linki ve güven blokları (NDA/SLA/Fatura/SHA)
+            low_demo = demo_html.lower()
             has_clickable_pay = bool(
                 re.search(r'<a[^>]+href=["\'][^"\']*payoneer[^"\']*["\']', demo_html, flags=re.IGNORECASE)
             )
-            trust_hits = [k for k in ("nda", "sla", "fatura", "sha") if k in demo_html.lower()]
+            trust_hits = [k for k in ("nda", "sla", "fatura", "sha") if k in low_demo]
+            has_refund_sla = ("iade garantili" in low_demo or "i̇ade garantili" in low_demo) and "sla" in low_demo
+            has_readonly_zero_risk = any(
+                k in low_demo for k in ("salt okunur", "read-only", "şifre", "sifre", "admin erişim")
+            )
+            has_7day_preview = any(
+                k in low_demo for k in ("7 gün", "7 gun", "7-day", "önizleme", "onizleme")
+            )
+            has_brand_sig = "devsolve" in low_demo
+
             _qcheck(
                 "demo_clickable_payoneer_and_trust",
-                has_clickable_pay and len(trust_hits) >= 4,
-                f"tıklanabilir_payoneer={has_clickable_pay}, güven_blokları={trust_hits}",
-                weight=15,
+                has_clickable_pay and len(trust_hits) >= 4 and has_refund_sla,
+                f"tıklanabilir_payoneer={has_clickable_pay}, güven_blokları={trust_hits}, iade_garantili_sla={has_refund_sla}",
+                weight=12,
+            )
+            _qcheck(
+                "demo_zero_risk_and_link_presentation",
+                has_readonly_zero_risk and has_brand_sig,
+                f"salt_okunur_guvence={has_readonly_zero_risk}, kurumsal_imza={has_brand_sig}, optin_7gun={has_7day_preview}",
+                weight=8,
             )
 
             t_ask0 = time.monotonic()
@@ -420,7 +550,7 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
                     "profit": int(monthly_low),
                     "clients": 12,
                     "lang": "tr",
-                    "question": "Kar marji, SLA, fatura ve odeme sureci nasil calisir?",
+                    "question": "Güvenli mi, şifre gerekiyor mu? Kar marjı, SLA, fatura ve ödeme süreci nasıl çalışır?",
                 },
             )
             ask_s = time.monotonic() - t_ask0
@@ -435,9 +565,9 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
             assert any(k in low for k in ("sla", "nda", "fatura", "invoice", "kanit", "kanıt")), answer[:200]
             _qcheck(
                 "demo_ask_speed_and_persuasion",
-                ask_s <= 15.0 and len(answer) >= 80,
-                f"süre={ask_s:.2f}s, uzunluk={len(answer)} krk",
-                weight=10,
+                ask_s <= 15.0 and len(answer) >= 80 and _has_calm_authority_tone(answer),
+                f"süre={ask_s:.2f}s, uzunluk={len(answer)} krk, sakin_ton={_has_calm_authority_tone(answer)}",
+                weight=8,
             )
 
         from webchat_core import ensure_session, get_session
@@ -455,10 +585,10 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         assert not bad_p, f"webchat yanitinda yasakli ifade: {bad_p}"
         assert any(k in reply.lower() for k in ("payoneer", "5.000", "5000", "link", "ödeme", "odeme")), reply[:200]
         _qcheck(
-            "webchat_closing_speed",
-            ws_s <= 15.0,
-            f"kapanış yanıt süresi={ws_s:.2f}s, uzunluk={len(reply)} krk",
-            weight=10,
+            "webchat_closing_speed_and_tone",
+            ws_s <= 15.0 and _has_calm_authority_tone(reply),
+            f"kapanış yanıt süresi={ws_s:.2f}s, uzunluk={len(reply)} krk, sakin_ton={_has_calm_authority_tone(reply)}",
+            weight=7,
         )
 
         from nirvana import contract_pack as _cp
@@ -466,7 +596,7 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         for key in ("nda", "sla", "proforma_invoice", "disclaimer"):
             val = str(pack.get(key) or "").strip()
             assert len(val) >= 40, f"pack eksik/kisa: {key}"
-            assert not _has_bad_phrase(val), f"pack placeholder iceriyor: {key}"
+            assert not _has_bad_phrase(val), f"pack placeholder/yasakli iceriyor: {key}"
         assert "5.000 EUR" in pack["proforma_invoice"] and "SLA" in pack["sla"]
 
         r5 = orch.stage5_checkout(tid_x, link)
@@ -487,7 +617,7 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
         _ok(
             "3_diagnostic_webchat_demo_trust_link",
             f"HTTP={statuses}; demo-ask={len(answer)}krk/{ask_s:.1f}s; WS={len(reply)}krk/{ws_s:.1f}s; "
-            f"NDA/SLA/Fatura/SHA; link=5000EUR; follow-up={stages}; opt_svc={svc_health}",
+            f"NDA/SLA/İadeSLA/Fatura/SHA; link=5000EUR; follow-up={stages}; opt_svc={svc_health}",
             http=statuses,
             handed_token_prefix=token_x[:24],
             demo_ask_len=len(answer),
@@ -547,7 +677,7 @@ def cmd_prepare(domain: str, domain_y: str, revenue_eur: float) -> int:
             "email_approval_gate_strict",
             True,
             f"İmzalı ONAYLA/İADE maili gönderildi ({email_transport}); onaysız teslimat=0",
-            weight=15,
+            weight=12,
         )
         _ok(
             "4_email_approval_wait_and_gate_proof",
@@ -648,7 +778,7 @@ def cmd_resume() -> int:
         _bad("6a_email_onayla_autonomous_trigger", f"{type(exc).__name__}: {exc}")
         return 1
 
-    # --- 6b) 4 servis + nitelikli final rapor ---
+    # --- 6b) 4 servis + P0/P1/P2 aksiyon odaklı nitelikli final rapor ---
     try:
         for svc in CORE_SERVICES:
             _dw.start_job(chat, dom, svc)  # idempotent
@@ -664,12 +794,28 @@ def cmd_resume() -> int:
         missing = [s for s in CORE_SERVICES if s not in services_done]
         assert not missing, f"eksik servis raporu: {missing}; mevcut={sorted(services_done)}"
 
+        all_report_text_parts: list[str] = []
         for r in reports:
             findings = [str(f).strip() for f in (r.get("findings") or []) if str(f).strip()]
             assert findings, f"bos bulgu listesi: {r.get('service')} ({r.get('report_id')})"
-            assert not _has_bad_phrase(" ".join(findings)), f"raporda placeholder/yasakli ifade: {r.get('service')}"
+            joined = " ".join(findings)
+            assert not _has_bad_phrase(joined), f"raporda placeholder/yasakli ifade: {r.get('service')}"
             if r.get("domain"):
                 assert str(r.get("domain")).lower() == dom.lower(), f"tenant/domain karismis: {r}"
+            all_report_text_parts.append(joined)
+            all_report_text_parts.append(json.dumps(r, ensure_ascii=False, default=str))
+
+        combined_reports = " ".join(all_report_text_parts).lower()
+        has_priority = any(k in combined_reports for k in ("p0", "p1", "p2", "kritik", "yüksek öncelik", "priority"))
+        has_actionable = any(k in combined_reports for k in ("aksiyon", "öneri", "oneri", "fix", "düzelt", "duzelt"))
+        has_delta_or_ver = any(k in combined_reports for k in ("delta", "iyileşme", "rule_version", "sha256", "version"))
+        has_cobrand = any(k in combined_reports for k in ("powered by devsolve", "tavsiye", "referans", "co_brand"))
+        _qcheck(
+            "motor_p0_p1_p2_and_actionability",
+            has_priority and has_actionable,
+            f"priority_marker={has_priority}, actionable={has_actionable}, delta_or_version={has_delta_or_ver}, cobrand_ref={has_cobrand}",
+            weight=15,
+        )
 
         final_lines = [
             "FINAL RAPOR — CANLI TEST",
@@ -687,17 +833,35 @@ def cmd_resume() -> int:
             f"4 servis nitelikli tamam: {sorted(services_done)}; raporlar={[r.get('report_id') for r in reports]}",
             reports=[r.get("report_id") for r in reports],
             services=sorted(services_done),
+            priority_marker=has_priority,
+            actionable=has_actionable,
+            delta_or_version=has_delta_or_ver,
+            cobrand_ref=has_cobrand,
         )
     except Exception as exc:
         _bad("6b_four_services_final_report", f"{type(exc).__name__}: {exc}")
         return 1
 
-    # --- 6c) 30 günlük yaşam döngüsü ---
+    # --- 6c) Opt-in 7 günlük kilidi (varsa) + 30 günlük yaşam döngüsü ---
     try:
         sub = _sl.get_subscription(tid)
         assert sub and sub.get("mode") == "active", sub
         sub_state = _read_state("subscriptions.json", {}) or {}
         subs = sub_state.get("subscriptions") or {}
+
+        # Opsiyonel: yeni PR ile eklenen opt-in 7 günlük önizleme kilidi doğrulaması
+        preview_check = "not_implemented_yet"
+        for fn_name in ("is_preview_expired", "check_preview_expiry", "preview_status"):
+            fn = getattr(_sl, fn_name, None)
+            if callable(fn):
+                preview_check = f"found:{fn_name}"
+                break
+        _qcheck(
+            "preview_7day_lock_hook",
+            preview_check != "not_implemented_yet",
+            f"durum={preview_check} (PR merge sonrası zorunlu)",
+            weight=5,
+        )
 
         # Gün 26: yenileme uyarısı
         srow = dict(subs[tid])
@@ -824,6 +988,7 @@ def cmd_resume() -> int:
         _bad("8_cleanup", f"{type(exc).__name__}: {exc}")
         return 1
 
+    qsummary = _quality_score()
     all_ok = all(s["ok"] for s in STEPS)
     _save_json(
         REPORT_PATH,
@@ -831,11 +996,13 @@ def cmd_resume() -> int:
             "phase": "resume_done",
             "ctx": ctx,
             "steps": STEPS,
+            "quality": qsummary,
             "ok": all_ok,
             "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         },
     )
-    print("\n=== CANLI SENARYO SONUC: " + ("GECTI" if all_ok else "KALDI") + " ===")
+    print(f"\n=== RESUME NİTELİK SKORU: {qsummary['score']}/100 ({qsummary['passed']}/{qsummary['total']}) ===")
+    print("=== CANLI SENARYO SONUC: " + ("GECTI" if all_ok else "KALDI") + " ===")
     return 0 if all_ok else 1
 
 
