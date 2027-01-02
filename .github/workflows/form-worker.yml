@@ -1,9 +1,9 @@
-name: "form-worker (Chromium form gonderim — GitHub Actions)"
+name: "form-worker (HTTP-first + Chromium fallback — GitHub Actions)"
 
-# Role ayr: Oracle = webchat/demo/SMTP-onay/Telegram/teslimat/DB; GitHub = Agir
-# Chromium form GONDERIMI (temiz ephemeral runner). Sonuclar Bearer token ile
-# Oracle INGEST_API (/api/v1/ingest/results) uzerinden geri yazilir.
-"on":
+# Rol ayrımı: Oracle = webchat/demo/SMTP-onay/Telegram/teslimat/DB;
+# GitHub = Hızlı HTTP ön-eleme + HTTP-first gönderim + Chromium fallback.
+# Sonuçlar Bearer token ile Oracle INGEST_API (/api/v1/ingest/results) üzerinden yazılır.
+on:
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
@@ -20,19 +20,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      # Oracle rapor ucu + ingst tokeni (GitHub Secrets).
+      # Oracle rapor ucu + ingest tokeni (GitHub Secrets).
       ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
       ORACLE_USER: ${{ secrets.ORACLE_USER }}
       ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
       INGEST_API_TOKEN: ${{ secrets.INGEST_API_TOKEN }}
-      # Form gonderimi icin gercek kimlik + musteri linki (GitHub Secrets).
+      # Form gönderimi için gerçek kimlik + müşteri linki (GitHub Secrets).
       SENDER_NAME: ${{ secrets.SENDER_NAME }}
       SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
       SENDER_COMPANY: ${{ secrets.SENDER_COMPANY }}
-    
       TELEGRAM_BOT_USERNAME: ${{ secrets.TELEGRAM_BOT_USERNAME }}
       WEBCHAT_PUBLIC_URL: ${{ secrets.WEBCHAT_PUBLIC_URL }}
-      # Hiz/skor tavanlari (repo capinda, gizli degil).
+      # Bölge ve gönderim kuralları (TR kesinlikle hariç).
+      OUTBOUND_EXCLUDE_REGION: "TR"
+      HTTP_FIRST: "1"
+      # Hız/skor tavanları (repo çapında, gizli değil).
       MIN_FIT_SCORE: "70"
       EASY_SCORE_MIN: "55"
       HEADLESS: "true"
@@ -44,21 +46,28 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install
-        run: |
-          pip install -q httpx python-dotenv playwright
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
 
-      - name: Install Chromium
+      - name: Install dependencies
+        run: |
+          pip install -q httpx beautifulsoup4 python-dotenv playwright
+
+      - name: Install Chromium (fallback)
         run: |
           python -m playwright install --with-deps chromium
 
-      - name: Run form worker (targets + submit)
+      - name: Run form worker (HTTP-first + Chromium fallback)
         run: |
           python scripts/form_worker.py \
             --min-score 80 \
             --limit 120
 
       - name: Upload results artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: form-worker-results
