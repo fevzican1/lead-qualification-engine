@@ -1,6 +1,6 @@
 name: nirvana-oracle-deploy
 
-# Oracle VM canlıya alma: SSH üzerinden git pull + Payoneer linki (.env) +
+# Oracle VM canlıya alma: SSH üzerinden git archive + Payoneer linki (.env) +
 # nirvana_oracle_install.sh (watchdog/delivery systemd timer'ları).
 # Link asla repoya yazılmaz; PAYONEER_LINK repo secret'ından gelir.
 
@@ -23,8 +23,6 @@ jobs:
       USER: ${{ secrets.ORACLE_USER }}
       SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
       PAYONEER_LINK: ${{ secrets.PAYONEER_LINK }}
-      # Oracle'dan tam 15dk'da bir workflow tetiklemek için Actions:write PAT
-      # (secret yoksa boş geçilir — Oracle timer'ı Telegram uyarı modunda bekler).
       GH_DISPATCH_TOKEN: ${{ secrets.GH_PAT_TOKEN }}
       TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TG_BOT_TOKENS: ${{ secrets.TELEGRAM_BOT_TOKENS }}
@@ -35,28 +33,15 @@ jobs:
       TG_NOTIFY_BOT_TOKEN: ${{ secrets.TELEGRAM_NOTIFY_BOT_TOKEN }}
       TG_NOTIFY_CHAT_ID: ${{ secrets.TELEGRAM_NOTIFY_CHAT_ID }}
       ADMIN_CODE: ${{ secrets.ADMIN_CODE }}
-      # Yönetici kimlik doğrulaması (rapor: /notifyme + ID/TOKEN eşleşmesi).
-      # Mevcut GitHub Secret isimleri kullanılır (yeni secret zorunlu değil):
-      #   TELEGRAM_OWNER_CHAT_ID -> Oracle .env: TELEGRAM_ADMIN_ID
-      #   ADMIN_CODE             -> Oracle .env: TELEGRAM_ADMIN_TOKEN
       TG_ADMIN_ID: ${{ secrets.TELEGRAM_OWNER_CHAT_ID }}
       TG_ADMIN_TOKEN: ${{ secrets.ADMIN_CODE }}
-      # Musteri hatti: web sohbet adresi (Oracle VM). Secret tanimli degilse
-      # deploy_webchat.sh OCI metadata'dan VM genel IP'sini cozer ve .env'e yazar.
-      # NOT: secrets.* dinamik oldugu icin VS Code Actions eklentisi burada
-      # "Context access might be invalid" uyarisi verebilir — bu YANLIS ALARM.
-      # Runtime'da tanimsiz secret = bos string; asagidaki || '' fallback'i ve
-      # deploy_webchat.sh'deki OCI-IP cozumu bunu bilerek karsilar.
       WEBCHAT_PUBLIC_URL: ${{ secrets.WEBCHAT_PUBLIC_URL || '' }}
-      # Form gonderici kimligi (manifest env_sender kapisi 9,28,34,35,54):
-      # daha once gonderilen basarili formlardaki GERCEK kimlik. Secret baglantisi
-      # YOK — GitHub "invalid secrets.SENDER_*" uyarisini tamamen kaldirir;
-      # degerler gizli degil (formda zaten musteriye gorunur), .env'e yazilir.
       SENDER_NAME: DevSolve Teknik Ekip
       SENDER_EMAIL: hello@devsolvev2.com
       SENDER_COMPANY: DevSolve
     steps:
       - uses: actions/checkout@v4
+
       - name: SSH anahtarı hazırla
         run: |
           set -euo pipefail
@@ -68,22 +53,11 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/oracle.key
           chmod 600 ~/.ssh/oracle.key
           ssh-keyscan -T 8 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
       - name: Paketle (commit'lenmiş kod only — git archive)
         run: |
           set -euo pipefail
-          # TÜM üst-düzey .py modülleri paketlenir. Elle dosya saymak kırılgan:
-          # yeni bir import (heartbeat.py, task_queue.py, circuit_breaker.py)
-          # eklenince Oracle'da ModuleNotFoundError ile satış botu çöküyordu ve
-          # deploy yine "success" görünüyordu (sessiz ölüm). Modül kümesi artık
-          # depodan dinamik türetilir.
           TOP_PY="$(git ls-tree -r --name-only HEAD | grep -E '^[^/]+\.py$' | tr '\n' ' ')"
-          # templates: musteri sohbet UI'i (webchat_server /chat ile sunar).
-          # DIZIN PAKETLERI zorunlu: core/ (llm_router) + api/ (chat_handler)
-          # olmadan webchat_server'daki zirh importlari CALISMAZ; services/
-          # qualification_analyzer, analytics/ telegram_handoff icin gerekir.
-          # config.yaml: yerel Ollama model sabitleme (dis servisler pasif).
-          # config/ : B2B whitelabel system prompt (llm_router dinamik okur).
-          # pipeline/: otonom event dispatcher (partner_onboarded yayini tasir).
           EXTRA_PATHS=""
           for opt in .github pacts otel eda tests/trace; do
             if git cat-file -e "HEAD:${opt}" 2>/dev/null; then
@@ -94,11 +68,8 @@ jobs:
             templates core api services analytics config.yaml config pipeline scripts \
             workers requirements.txt .env.example $EXTRA_PATHS
           test -s /tmp/nirvana-deploy.tgz
-          # Liste dosyaya yazılır: 'tar | grep -q' + pipefail birlikte yanlış
-          # sonuç verir (grep erken çıkınca tar SIGPIPE alıp "write error" der).
           tar -tzf /tmp/nirvana-deploy.tgz > /tmp/nirvana-list.txt
           echo "paket: $(wc -l < /tmp/nirvana-list.txt) dosya"
-          # Regresyon kapısı: botun/runner'ın import zinciri + webchat hattı pakette olmalı.
           for need in heartbeat.py task_queue.py circuit_breaker.py config.py knowledge.py \
                       telegram_sales_bot.py auto_runner.py owner_notify.py payment_safety.py \
                       webchat_server.py webchat_core.py templates/chat.html \
@@ -116,28 +87,23 @@ jobs:
                       nirvana/quality_audit.py \
                       oracle/nirvana-quality.service oracle/nirvana-quality.timer \
                       core/profit_recipe.py templates/demo.html \
-                    manifest_check.py; do
+                      manifest_check.py; do
             grep -qE "(^|/)${need}$" /tmp/nirvana-list.txt \
               || { echo "::error::${need} pakette yok — deploy iptal (ModuleNotFoundError riski)"; exit 1; }
           done
           echo "import zinciri pakette: OK"
+
       - name: Oracle'a yükle (scp)
         run: |
           set -euo pipefail
           scp -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
               -o ConnectTimeout=10 -o BatchMode=yes \
               /tmp/nirvana-deploy.tgz "${USER}@${HOST}:/tmp/nirvana-deploy.tgz"
+
       - name: Deploy + canlı doğrulama
         run: |
           set -euo pipefail
-          # --- Deploy env dosyasi: secret'lar ssh KOMUT SATIRINDAN CIKARILDI ------
-          # Run 36861730471: yeni WEBCHAT_PUBLIC_URL degeri uzak komut string'ini
-          # bozdu (bash: syntax error near unexpected token `)`) ve deploy kapida
-          # dustu; hicbir adim calismadi. Artik secret'lar scp ile tasinir ve uzak
-          # tarafta `set -a; . /tmp/nirvana-deploy.env` ile yuklenir: deger icinde
-          # tirnak, yeni satir, parantez ne olursa olsun kabuk parse'i bozulmaz.
-          # printf %q: deger shell-quote'lanir (sourcing sirasinda $() ve tirnak
-          # yorumlanmaz). CR/LF ayiklanir (PowerShell/gh pipe'i \r\n ekleyebilir).
+          trap 'rm -f ~/.ssh/oracle.key /tmp/nirvana-deploy.env' EXIT
           DEPLOY_ENV=/tmp/nirvana-deploy.env
           : > "$DEPLOY_ENV"
           write_env() {
@@ -171,18 +137,18 @@ jobs:
           scp -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
               -o ConnectTimeout=10 -o BatchMode=yes \
               "$DEPLOY_ENV" "${USER}@${HOST}:/tmp/nirvana-deploy.env"
+
           ssh -i ~/.ssh/oracle.key \
               -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
               -o ConnectTimeout=10 -o ConnectionAttempts=1 -o BatchMode=yes \
               "${USER}@${HOST}" 'chmod 600 /tmp/nirvana-deploy.env && bash -s' <<'REMOTE'
           set -euo pipefail
-          # Secret'lar scp ile geldi (ssh komut satirinda DEGIL): deger icerigi ne
-          # olursa olsun uzak bash parse'i bozulmaz (run 36861730471 hata sinifi).
-          # set -a: deploy_webchat.sh gibi alt surecler env degiskenlerini gorur.
           set -a
           . /tmp/nirvana-deploy.env
           set +a
           rm -f /tmp/nirvana-deploy.env
+          trap 'rm -f /tmp/nirvana-deploy.tgz' EXIT
+
           echo "=== [0] Telegram/ops config → /opt/devsolve/.env (only when secret set) ==="
           for kv in \
             "TELEGRAM_BOT_TOKEN|${TG_BOT_TOKEN}" \
@@ -201,6 +167,8 @@ jobs:
             "TELEGRAM_BOT_API_BASE_URL|${TG_BOT_API_BASE_URL}" \
             "WEBCHAT_PUBLIC_URL|${WC_PUBLIC_URL}" \
             "WEBCHAT_BIND_HOST|127.0.0.1" \
+            "OUTBOUND_EXCLUDE_REGION|TR" \
+            "HTTP_FIRST|1" \
             "SENDER_NAME|${SENDER_NAME:-}" \
             "SENDER_EMAIL|${SENDER_EMAIL:-}" \
             "SENDER_COMPANY|${SENDER_COMPANY:-}" \
@@ -209,23 +177,17 @@ jobs:
             key="${kv%%|*}"; val="${kv#*|}"
             if [ -n "$val" ] && [ "$val" != "null" ]; then
               touch /opt/devsolve/.env
-              # sed ayrac/özel karakter güvenliği: & ve | kaçışlanır (token'lar
-              # bu karakterleri içerebilir; yanlış yazım linki bozar).
-              esc_key="$key"
               esc_val="${val//&/\\&}"
               esc_val="${esc_val//|/\\|}"
-              if grep -q "^${esc_key}=" /opt/devsolve/.env; then
-                sed -i "s|^${esc_key}=.*|${esc_key}=${esc_val}|" /opt/devsolve/.env
+              if grep -q "^${key}=" /opt/devsolve/.env; then
+                sed -i "s|^${key}=.*|${key}=${esc_val}|" /opt/devsolve/.env
               else
                 printf '%s=%s\n' "${key}" "${val}" >> /opt/devsolve/.env
               fi
               echo "wrote ${key}"
             fi
           done
-          # Bot kimligi: musterinin sohbette gordugu gorunen ad + profil
-          # aciklamasi 'bot'/'yapay zeka' icermez. Degerler heredoc icinde
-          # literal yazilir (komut satiri kodlamasina takilmaz); boylece
-          # BotFather'daki eski isim ("MyCompany_sale_bot") ezilir.
+
           for kv in \
             "BOT_DISPLAY_NAME|DevSolve Teknik Ekip" \
             "BOT_PUBLIC_DESCRIPTION|DevSolve — teknik satış ve operasyon ekibi. Entegrasyon ve otomasyon kapsamı için yazın."; do
@@ -237,15 +199,12 @@ jobs:
             fi
             echo "wrote ${key}"
           done
+
           echo "=== [1] MANIFEST KAPISI (TRUE=canliya alma serbest, FALSE=deploy ENGELLENIR) ==="
-          # Yeni kod daha acilmadi: yalnizca manifest_check.py paketten alinir ve
-          # CANLI sistem uzerinde kosulur. FALSE donerse eski calisan yapiya
-          # hic dokunulmaz (systemd/tmux servisleri ayni kalir, hata loglanir).
           cd /opt/devsolve
           tar -xzf /tmp/nirvana-deploy.tgz -C /opt/devsolve manifest_check.py
           test -f /opt/devsolve/manifest_check.py || { echo "::error::manifest_check.py pakette yok"; exit 1; }
-          # [1a] WEBCHAT_PUBLIC_URL: secret bosken gate FALSE vermemesi icin
-          # deploy_webchat.sh ile AYNI OCI metadata cozumu burada da uygulanir.
+
           if ! grep -q '^WEBCHAT_PUBLIC_URL=.' /opt/devsolve/.env 2>/dev/null; then
             META_IP="$(curl -s --max-time 4 -H 'Authorization: Bearer Oracle' -L \
               http://169.254.169.254/opc/v2/vnics/ 2>/dev/null | head -c 400 \
@@ -256,8 +215,7 @@ jobs:
               echo "WEBCHAT_PUBLIC_URL gate icin otomatik yazildi: http://${META_IP}"
             fi
           fi
-          # [1b] Kalp atisi tazeliyi: pipeline donukse gate haksiz FALSE verip
-          # deploy'u kilitlemesin — form hatti once canlandirilir, sonra olculur.
+
           HRT_RC=0
           .venv/bin/python - <<'HRT' || HRT_RC=$?
           import heartbeat, time, subprocess, sys
@@ -282,10 +240,7 @@ jobs:
             echo "::error::pipeline canlandirilamadi (kod $HRT_RC) - manifest kapisi KAPALI, deploy iptal, canli sistem korundu"
             exit 1
           fi
-          # [1c] Manifest kendisi: yakit ikmali + 14 kapi strict.
-          # sudo KOSULLU: hot_fuel.db'yi systemd servisleri root ile yazar
-          # (oracle/*.service User= YOK); manifest de ayni yetkide kosturulur
-          # ki "attempt to write a readonly database" sahte-FALSE vermesin.
+
           if ! sudo -n .venv/bin/python manifest_check.py --prime --strict \
             && ! .venv/bin/python manifest_check.py --prime --strict; then
             echo "::error::MANIFEST FALSE - deploy ENGELLENDI, canli eski yapi oldugu gibi korundu (manifest_report.json)"
@@ -293,10 +248,10 @@ jobs:
             exit 1
           fi
           echo "MANIFEST TRUE - kod canliya aliniyor"
+
           echo "=== [2] Paket açma (reviewed committed code, /opt/devsolve) ==="
           cd /opt/devsolve
           tar -xzf /tmp/nirvana-deploy.tgz -C /opt/devsolve
-          # systemd CRLF'de User=root\r → 217/USER verir; kaynakta kökten temizlenir.
           find oracle -type f \( -name '*.service' -o -name '*.timer' -o -name '*.sh' \) -exec sed -i 's/\r$//' {} + 2>/dev/null || true
           sed -i 's/\r$//' oracle/nirvana_oracle_install.sh
           if grep -rIl $'\r' oracle/*.service oracle/*.timer 2>/dev/null | grep -q .; then
@@ -304,11 +259,11 @@ jobs:
             exit 1
           fi
           chmod +x oracle/nirvana_oracle_install.sh
+
           echo "=== [2] Nirvana kurulum (link + systemd timer'lar) ==="
-          # Form akisi garanti: SMB seridi acik + enterprise cap ayarli. 2026-09
-          # retainer hedefleri Oracle .env'ine yazilir (eski 32/300/16 degerleri
-          # override edilir): 400/gun, 48/saat, yakıt 500.
           for kv in \
+            "OUTBOUND_EXCLUDE_REGION|TR" \
+            "HTTP_FIRST|1" \
             "SMB_LANE_ENABLED|1" \
             "FORM_LANE_ON_GITHUB|1" \
             "ENTERPRISE_DAILY_CAP|40" \
@@ -332,11 +287,13 @@ jobs:
               printf '%s=%s\n' "${key}" "${val}" >> .env
             fi
           done
+
           sudo -n PAYONEER_LINK="${PAYONEER_LINK:-}" bash oracle/nirvana_oracle_install.sh
+
           echo "=== [2b] Kurulum sonrasi retainer kotasi garantiye aliniyor (idempotent re-assert) ==="
-          # Install script eski .env degerlerini geri yazabilirsa diye 400/48/500
-          # hedefleri kurulumdan SONRA tekrar uygulanir — son durum her zaman yeni retainer.
           for kv in \
+            "OUTBOUND_EXCLUDE_REGION|TR" \
+            "HTTP_FIRST|1" \
             "SMB_LANE_ENABLED|1" \
             "FORM_LANE_ON_GITHUB|1" \
             "ENTERPRISE_DAILY_CAP|40" \
@@ -360,20 +317,15 @@ jobs:
               printf '%s=%s\n' "${key}" "${val}" >> .env
             fi
           done
-          echo "kota teyidi: $(grep -E '^(DAILY_SUBMIT_LIMIT|HOURLY_SUBMIT_LIMIT|FUEL_TARGET|QUEUE_TARGET)=' .env | tr '\n' ' ')"
+          echo "kota teyidi: $(grep -E '^(OUTBOUND_EXCLUDE_REGION|HTTP_FIRST|DAILY_SUBMIT_LIMIT|HOURLY_SUBMIT_LIMIT|FUEL_TARGET|QUEUE_TARGET)=' .env | tr '\n' ' ')"
+
           echo "=== [2c] Eski timer unit kalintisi temizligi (217/USER kok nedeni) ==="
-          # Kalici duzeltme: nirvana-deliveryworker ve nirvana-linkedin
-          # 'Failed to determine user credentials / 217/USER' veriyordu.
-          # Kaynak oracle/*.service'te User= yok — ama /etc/systemd/system'deki
-          # ESKI kurulu birimlerde 'User=devsolve' kalmis ve dosya kopyalanmadigi
-          # icin VM'de yasamaya devam etmisti. Asagidaki [5/6] adimi service+timer
-          # dosyalarini tezgahtan kopyalar ve kalintiyi ezer. Koda dokunulmaz —
-          # satis hatti kesintisizdir.
-          for u in nirvana-watchdog nirvana-idleguard nirvana-delivery nirvana-deliveryworker nirvana-linkedin nirvana-captcha nirvana-dispatch; do
+          for u in nirvana-watchdog nirvana-delivery nirvana-deliveryworker nirvana-linkedin nirvana-captcha nirvana-dispatch; do
             if sudo -n systemctl cat "$u.service" 2>/dev/null | grep -q '^User='; then
               echo "eski unit kalintisi ezilecek: $u.service"
             fi
           done
+
           echo "=== [3] Canli dogrulama ==="
           .venv/bin/python - <<'PY'
           import config
@@ -400,34 +352,26 @@ jobs:
           print("admin sohbeti kayitli:", bool(owner_notify.load_admin_chat_id()),
                 "| admin token tanimli:", bool(config.TELEGRAM_ADMIN_TOKEN))
           PY
+
           echo "=== [3b] Bildirim hatti gercek testi (mesaj gondermeden) ==="
           .venv/bin/python - <<'PY'
           import json
           import owner_notify
-
           probe = owner_notify.probe_delivery()
           print("bildirim hatti:", json.dumps(probe, ensure_ascii=False))
           if not probe.get("can_deliver"):
-              # Token/chat 'var' gorunup de 404/403 donerse lead bildirimleri
-              # sahibe ULASMIYOR; bunu deploy ciktisinda gorunur kiliyoruz.
               print(
                   "::warning::Telegram bildirim hatti KAPALI — lead bildirimleri sahibe ULASMIYOR. "
                   f"notify_token_valid={probe.get('notify_token_valid')} "
                   f"sales_token_valid={probe.get('sales_token_valid')} "
-                  f"hedef={probe.get('target_chat_id')} detay={probe.get('target_detail')}. "
-                  "Cozum: gecerli TELEGRAM_NOTIFY_BOT_TOKEN verin VEYA satis botuna /notifyme yazip "
-                  "gercek kullanici chat id'nizi kaydettirin (bot hesabina hedeflenen sohbet 403 verir)."
+                  f"hedef={probe.get('target_chat_id')} detay={probe.get('target_detail')}."
               )
           PY
           systemctl list-timers 'nirvana-*' --no-pager || sudo -n systemctl list-timers 'nirvana-*' --no-pager
-          echo "=== [3c] MODÜL SAĞLIĞI (birim gerçekten koşuyor mu?) ==="
-          # Workaround: eski /opt/devsolve unit'lerinde User=devsolve kalmis
-          # olabilir; once tezgahtaki UNIT_SRC ile degistirilmis olmali.
-          # Kapida User= satiri kontrol edilir; sorunlu birimler
-          # bastan asagiya onaylanir.
+
+          echo "=== [3c] MODÜL SAĞLIĞI ==="
           echo "yetkili servis kullanicisi: $(stat -c '%U' /opt/devsolve 2>/dev/null || echo '?')"
           getent passwd devsolve >/dev/null 2>&1 && echo "devsolve kullanicisi: VAR" || echo "devsolve kullanicisi: YOK"
-          echo "--- oracle kaynak birimler (User= satiri olmamali) ---"
           if grep -rE '^User=' oracle/*.service 2>/dev/null; then
             echo "::error::oracle/*.service icinde User= satiri var — kaynakta kaldirilmali (217/USER riski)"
             exit 1
@@ -440,15 +384,13 @@ jobs:
               "$(systemctl show "$u.service" -p User --value 2>/dev/null || echo -)" \
               "$(systemctl show "$u.service" -p NRestarts --value 2>/dev/null || echo -)"
           done
-          echo "--- son 3 timer turu (nirvana-*) ---"
-          for t in nirvana-watchdog nirvana-idleguard nirvana-captcha nirvana-dispatch nirvana-deliveryworker nirvana-linkedin; do
+          for t in nirvana-watchdog nirvana-captcha nirvana-dispatch nirvana-deliveryworker nirvana-linkedin; do
             printf '%-24s active=%-9s last=%s result=%s\n' "$t" \
               "$(systemctl is-active "$t.timer" 2>/dev/null || echo n/a)" \
               "$(systemctl show "$t.service" -p ExecMainExitTimestamp --value 2>/dev/null || echo -)" \
               "$(systemctl show "$t.service" -p Result --value 2>/dev/null || echo -)"
           done
-          echo "--- kurulu unit icerigi (User= yoksa temiz) ---"
-          for u in nirvana-watchdog nirvana-idleguard nirvana-captcha nirvana-dispatch nirvana-deliveryworker nirvana-linkedin nirvana-delivery; do
+          for u in nirvana-watchdog nirvana-captcha nirvana-dispatch nirvana-deliveryworker nirvana-linkedin nirvana-delivery; do
             if sudo -n systemctl cat "$u.service" 2>/dev/null | grep -q '^User='; then
               echo "::error::$u.service kurulu icerikte User= var - 217/USER devam eder"
             else
@@ -456,18 +398,13 @@ jobs:
             fi
           done
           echo "dispatch timer durumu: $(systemctl is-enabled nirvana-dispatch.timer 2>/dev/null || sudo -n systemctl is-enabled nirvana-dispatch.timer 2>/dev/null || echo devrede)"
-          echo "=== [4] Satış botu + FORM HATTI (kendi kendini onaran, kesintisiz) ==="
-          # devsolve-bot.service eski kopyadır ve AYNI telegram_sales_bot.py'yi
-          # çalıştırır; ikisi birlikte açılırsa Telegram getUpdates çakışır
-          # (Conflict: terminated by other getUpdates). Yetkili birim:
-          # nirvana-salesbot.service. Form hattında ise ÖNCE yeni birim
-          # doğrulanır, legacy kopya ancak ondan sonra kapatılır — hat boş kalmaz.
+
+          echo "=== [4] Satış botu + FORM HATTI ==="
           if systemctl list-unit-files devsolve-bot.service 2>/dev/null | grep -q '^devsolve-bot.service'; then
             sudo -n systemctl stop devsolve-bot.service 2>/dev/null || true
             sudo -n systemctl disable devsolve-bot.service 2>/dev/null || true
             echo "devsolve-bot.service devre dışı — çift polling engellendi"
           fi
-          # Import kapısı: paket eksikse (ModuleNotFoundError) burada açıkça patlar.
           .venv/bin/python - <<'PY'
           import heartbeat, task_queue, circuit_breaker
           print("modul kapisi: heartbeat + task_queue + circuit_breaker OK")
@@ -475,16 +412,12 @@ jobs:
           sudo -n systemctl enable nirvana-salesbot.service 2>/dev/null || true
           sudo -n systemctl reset-failed nirvana-salesbot.service 2>/dev/null || true
           sudo -n systemctl restart nirvana-salesbot.service
-          # FORM HATTI: günlük 400 form kotasının taşıyıcısı (Type=notify +
-          # WatchdogSec → kendi kendini onarır; normal tur 20-25 sn).
           sudo -n systemctl enable nirvana-pipeline.service 2>/dev/null || true
           sudo -n systemctl reset-failed nirvana-pipeline.service 2>/dev/null || true
-          sudo -n systemctl restart nirvana-pipeline.service 2>/dev/null || true
-          # Type=notify: READY=1 gelene kadar durum "activating" olur — bekle.
+          sudo -n systemctl restart nirvana-pipeline.service
+
           BOT_STATE=""
           for _ in $(seq 1 30); do
-            # 'set -e' + komut ikamesi: is-active "activating" iken non-zero
-            # döner; '|| true' olmadan script burada sessizce ölür.
             BOT_STATE="$(systemctl is-active nirvana-salesbot.service || true)"
             if [ "${BOT_STATE}" = "active" ] || [ "${BOT_STATE}" = "failed" ]; then break; fi
             sleep 2
@@ -502,9 +435,6 @@ jobs:
             sudo -n journalctl -u nirvana-salesbot.service -n 40 --no-pager -o cat || true
             exit 1
           fi
-          # FORM HATTI: ASLA boş bırakılmaz. Yeni birim ayaktaysa legacy kopya
-          # kapatılır (çift gönderim önlenir); değilse legacy kopya YEDEK olarak
-          # çalıştırılır ve uyarı verilir — deploy durdurulmaz, hat kesilmez.
           if [ "${PIPE_STATE}" = "active" ]; then
             echo "form hattı canlı: nirvana-pipeline.service (Type=notify + WatchdogSec)"
             for legacy in devsolve-runner.service; do
@@ -527,7 +457,8 @@ jobs:
             fi
           fi
           sudo -n journalctl -u nirvana-salesbot.service -n 12 --no-pager -o cat || true
-          echo "=== [4b] Bot havuzu + form hattı + FLOOD durumu doğrulaması ==="
+
+          echo "=== [4b] Bot havuzu + FLOOD durumu doğrulaması ==="
           .venv/bin/python - <<'PY'
           import json
           import config
@@ -540,8 +471,7 @@ jobs:
           print("havuz durumu:", json.dumps(snap, ensure_ascii=False))
           pasif = [u for u, e in snap.items() if e.get("status") == "passive"]
           if pasif:
-              print("::warning::pasif (FLOOD_WAIT karantinasi) botlar:", ",".join(pasif),
-                    "- sure bittiginde otomatik aktive olur; bu botlara tek istek bile atilmaz")
+              print("::warning::pasif (FLOOD_WAIT karantinasi) botlar:", ",".join(pasif))
           import flood_guard
           print("flood kapisu:", json.dumps(flood_guard.status(), ensure_ascii=False))
           import owner_notify
@@ -549,10 +479,8 @@ jobs:
           print("kayitli operator sohbeti:", owner_notify.load_registered_chat_id())
           print("bildirim hedefi:", owner_notify.load_notify_chat_id())
           PY
-          echo "=== [4c] WEB LIVE CHAT ENGINE (musteri hatti: Telegram yerine web sohbet) ==="
-          # Musteri trafigi artik Oracle VM'deki web sohbete akar: deploy_webchat.sh
-          # venv + systemd (WatchdogSec + RestartSec=1) + nginx (80 -> 8765, WS upgrade)
-          # + firewall adimlarini idempotent uygular, /health ve /chat dogrular.
+
+          echo "=== [4c] WEB LIVE CHAT ENGINE ==="
           cd /opt/devsolve
           WEBCHAT_PUBLIC_URL="${WC_PUBLIC_URL:-}" \
             sudo -n -E bash oracle/deploy_webchat.sh 2>&1 | tail -n 60 || {
