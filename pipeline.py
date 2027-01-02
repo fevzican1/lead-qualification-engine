@@ -2,11 +2,11 @@
 Pipeline orchestrator.
 
 Sequence:
-  1. HTTP prefilter (no Chromium): skip captcha / no-form, rank high-value stacks first
-  2. Collect with resource-blocked Playwright
-  3. Template-qualify (DeepSeek stays on Telegram — Ampere RAM)
-  4. Submit with adaptive jitter; collect the next site during that wait
-  5. Stop submits at daily/hourly caps so the Oracle IP stays clean
+1. HTTP prefilter (no Chromium): skip captcha / no-form, rank high-value stacks first
+2. Collect with resource-blocked Playwright
+3. Template-qualify (DeepSeek stays on Telegram — Ampere RAM)
+4. Submit with adaptive jitter; collect the next site during that wait
+5. Stop submits at daily/hourly caps so the Oracle IP stays clean
 
 Usage:
     python pipeline.py --targets targets.txt
@@ -27,21 +27,22 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from playwright.sync_api import Page
 from playwright.sync_api import sync_playwright
 
-import browser
 import bounded_agents
+import browser
 import config
 import domain_store
+import easy_score
 import knowledge
+import optimized_payload
 import optout
 import owner_notify
 import pacing
 import prefilter
-import easy_score
-import optimized_payload
 import target_pool
 from collector import collect_error_status, scan_one
 from form_submitter import submit_lead
@@ -61,13 +62,32 @@ DONE_STATUSES = {
     "skipped_submit_failed",
     "skipped_unreachable",
     "skipped_enterprise",
-    # Contact address extracted for the e-mail worker; form lane is done.
     "mailto_extracted",
 }
 
 
 def _is_enterprise(url: str) -> bool:
     return domain_store.is_enterprise(url)
+
+
+def _is_tr_url(url: str) -> bool:
+    exclude = (os.getenv("OUTBOUND_EXCLUDE_REGION") or "TR").strip().upper()
+    if exclude and exclude != "TR":
+        return False
+    try:
+        from core.premium_markets import is_turkey
+
+        if is_turkey(url):
+            return True
+    except Exception:
+        pass
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        host = ""
+    if not host:
+        host = (url or "").replace("https://", "").replace("http://", "").split("/")[0].lower()
+    return host.endswith(".tr") or ".tr:" in host
 
 
 def utc_now() -> str:
@@ -87,12 +107,7 @@ def load_targets(path: Path) -> list[str]:
 
 
 def authorize_target_rows(leads: list[dict[str, Any]], target_urls: list[str]) -> int:
-    """Apply the operator-owned target allowlist to existing lead rows.
-
-    Discovery rows stay analysis-only. This only upgrades rows whose host is
-    explicitly present in the configured targets file and never clears an
-    opt-out or changes a submission status.
-    """
+    """Apply the operator-owned target allowlist to existing lead rows."""
     target_keys = {_url_key(url) for url in target_urls if _url_key(url)}
     changed = 0
     for lead in leads:
@@ -136,8 +151,6 @@ def load_leads(path: Path) -> list[dict[str, Any]]:
 
 def save_leads(path: Path, leads: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    # PID-suffixed tmp: leads.json is written by the pipeline runner and read/
-    # written by bot lanes concurrently; a shared tmp name made them race.
     tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(leads, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     tmp.replace(path)
@@ -149,7 +162,11 @@ def upsert(leads: list[dict[str, Any]], lead: dict[str, Any]) -> list[dict[str, 
     for index, existing in enumerate(leads):
         if (existing.get("url") or "").rstrip("/").lower() == key:
             merged = dict(existing)
+            prev_status = str(existing.get("status") or "")
+            new_status = str(lead.get("status") or "")
             merged.update(lead)
+            if prev_status == "submitted_confirmed" and new_status != "submitted_confirmed":
+                merged["status"] = "submitted_confirmed"
             leads[index] = merged
             return leads
     leads.append(lead)
@@ -159,7 +176,8 @@ def upsert(leads: list[dict[str, Any]], lead: dict[str, Any]) -> list[dict[str, 
 def eligible_for_submit(lead: dict[str, Any], min_score: int) -> bool:
     url = str(lead.get("url") or "")
     if (
-        optout.is_url_opted_out(url)
+        _is_tr_url(url)
+        or optout.is_url_opted_out(url)
         or domain_store.is_deferred(url)
         or not bounded_agents.outreach_gate(lead).get("allowed")
     ):
@@ -239,9 +257,7 @@ def _queue_direct_jobs(
     min_score: int,
     limit: int,
 ) -> list[dict[str, Any]]:
-    """High easy_score queue rows → Chromium, zero HTTP prefilter.
-    Prefer Common Crawl feed score>=80, then 65+ so the hour does not stall.
-    """
+    """High easy_score queue rows → Chromium, zero HTTP prefilter."""
     premium = int(getattr(config, "FEED_MIN_SCORE", 80) or 80)
     floor = int(getattr(config, "CHROMIUM_DIRECT_MIN", 65) or 65)
     known = {_url_key(item.get("url") or ""): item for item in leads}
@@ -255,7 +271,7 @@ def _queue_direct_jobs(
         ):
             url = str(row.get("url") or "")
             key = _url_key(url)
-            if not url or key in seen:
+            if not url or key in seen or _is_tr_url(url):
                 continue
             lead = known.get(key) or {}
             if lead.get("status") in DONE_STATUSES or lead.get("status") == "failed":
@@ -266,7 +282,6 @@ def _queue_direct_jobs(
                 continue
             verified = bool(row.get("form_verified"))
             authorized = bool(row.get("authorized_contact"))
-            premium = int(getattr(config, "FEED_MIN_SCORE", 80) or 80)
             score = int(row.get("easy_score") or 0)
             if not verified and not (authorized and score >= premium):
                 continue
@@ -278,15 +293,15 @@ def _queue_direct_jobs(
                 {
                     "url": url,
                     "priority": 80 if min_easy >= premium else 50,
-                    "easy_score": int(row.get("easy_score") or min_easy),
+                    "easy_score": score or min_easy,
                     "waf_strict": False,
                     "stack_hints": list(lead.get("stack_hints") or []),
                     "form_likely": True,
                     "ok": True,
                     "authorized_contact": target_pool.is_authorized(
-                    url,
-                    easy_score=int(row.get("easy_score") or lead.get("easy_score") or 0),
-                ),
+                        url,
+                        easy_score=int(row.get("easy_score") or lead.get("easy_score") or 0),
+                    ),
                 }
             )
             if len(jobs) >= need:
@@ -327,25 +342,13 @@ def _reusable_lead(leads: list[dict[str, Any]], url: str, min_score: int) -> dic
 
 
 def _chromium_alive(bundle: dict[str, Any]) -> bool:
-    """Paket hâlâ ayakta mı? (kilitlenme/öldürme sonrası False → taze paket)."""
     try:
         return bool(bundle["chromium"].is_connected())
-    except Exception:  # noqa: BLE001 — sağlık sorunu = ölmüş sayılır
+    except Exception:  # noqa: BLE001
         return False
 
 
 def _arm_hard_kill(seconds: float, *, grace_s: float = 3.0) -> dict[str, Any]:
-    """KURAL 3 — 30 sn bekçisi: duvar-saati dolan an tarayıcıyı ANINDA imha et.
-
-    Playwright çağrıları her zaman kendi timeout'unda dönmez (takılan bir UI
-    işlemi dakikalarca sürebilir). Bu bekçi süre dolduğunda kendi işlem
-    ağacımızdaki tüm Chromium'ları ``browser.purge_chromium()`` (kill -9) ile
-    imha eder; içinde bulunduğu çağrı hata verir ve ``_submit_with_page`` dönüp
-    motor sıradaki lead'e geçer. systemd servisi/ana motor ASLA durmaz.
-
-    ``grace_s``: iç duvar-saati (form_submitter) önce temiz iptal edebilsin
-    diye küçük bir pay; bu bekçi yalnızca GERÇEK asılı kalmalarda devreye girer.
-    """
     box: dict[str, Any] = {"fired": False, "stop": threading.Event()}
 
     def _watch() -> None:
@@ -354,7 +357,7 @@ def _arm_hard_kill(seconds: float, *, grace_s: float = 3.0) -> dict[str, Any]:
         box["fired"] = True
         try:
             browser.purge_chromium()
-        except Exception:  # noqa: BLE001 — bekçi hatası hattı düşürmez
+        except Exception:  # noqa: BLE001
             logger.warning("Hard-timeout imhasi basarisiz", exc_info=True)
 
     threading.Thread(target=_watch, daemon=True, name="submit-hard-wall").start()
@@ -362,7 +365,6 @@ def _arm_hard_kill(seconds: float, *, grace_s: float = 3.0) -> dict[str, Any]:
 
 
 def quarantine_hard_timeout(url: str) -> None:
-    """KURAL 3 — kilitlenen lead'i karantinaya al (fail-open, hattı düşürmez)."""
     if not url:
         return
     try:
@@ -373,19 +375,18 @@ def quarantine_hard_timeout(url: str) -> None:
             count_fail=False,
         )
         logger.warning("Karantina (30s hard timeout): %s", url)
-    except Exception:  # noqa: BLE001 — karantina hatası motoru düşürmez
+    except Exception:  # noqa: BLE001
         logger.warning("Karantina yazilamadi (hatti dusurmez): %s", url, exc_info=True)
 
 
 def _hard_timeout_hit(arm: dict[str, Any], result: dict[str, Any]) -> bool:
-    """30 sn duvar-saati aşıldı mı? (başarılı gönderim asla karantinaya girmez)."""
     if str(result.get("status") or "").startswith("submitted"):
         return False
     return bool(arm.get("fired")) or bool(result.get("hard_timeout"))
 
 
 def _collect_one(
-    page: Page, url: str, probe: dict[str, Any], *, timeout_ms: int | None = None,
+    page: Page, url: str, probe: dict[str, Any], *, timeout_ms: int | None = None
 ) -> dict[str, Any]:
     try:
         lead = scan_one(page, url, timeout_ms=timeout_ms or config.NAV_TIMEOUT_MS)
@@ -419,8 +420,6 @@ def _collect_one(
 
 
 def _skip_no_form(item: dict[str, Any]) -> dict[str, Any]:
-    # Last rescue chance before the terminal stamp: one httpx-only scan may
-    # still find a mailto contact, an ajax endpoint, or a real form URL.
     try:
         import form_extractor
 
@@ -442,6 +441,19 @@ def _skip_no_form(item: dict[str, Any]) -> dict[str, Any]:
     return skipped
 
 
+def _mark_processed_items(processed: list[dict[str, Any]], target_keys: set[str]) -> bool:
+    hit_cap = False
+    for item in processed:
+        url = str(item.get("url") or "")
+        target_keys.add(_url_key(url))
+        status = str(item.get("status") or "")
+        if status in DONE_STATUSES or status in domain_store.TERMINAL:
+            domain_store.mark(url, status)
+        if status in {"queued_hourly_cap", "queued_daily_cap"}:
+            hit_cap = True
+    return hit_cap
+
+
 def run_pipeline(args: argparse.Namespace) -> int:
     leads_path = _resolve(args.leads)
     min_score = args.min_score if args.min_score is not None else config.MIN_FIT_SCORE
@@ -461,16 +473,18 @@ def run_pipeline(args: argparse.Namespace) -> int:
         n_old += 1
     if n_old:
         logger.info("Reclassified %s old failed rows to skip statuses", n_old)
+
     pruned = domain_store.prune_dead_queue(leads)
     if pruned:
         logger.info("Pruned %s dead captcha/no-form host(s) from queue", pruned)
+
     leads = _retry_map_fails(leads)
-    # Sinyalsiz submit fail'leri soguma sonrasi TEK kez yeniden dene (retry yolu).
     leads = _retry_transient_submit_fails(leads)
     try:
-        file_targets = load_targets(_resolve(args.targets))
+        file_targets = [u for u in load_targets(_resolve(args.targets)) if not _is_tr_url(u)]
     except (FileNotFoundError, ValueError):
         file_targets = []
+
     pool_stats = target_pool.sync()
     if pool_stats["approved"] or pool_stats["promoted"]:
         logger.info(
@@ -478,6 +492,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             pool_stats["approved"],
             pool_stats["promoted"],
         )
+
     authorized_rows = authorize_target_rows(leads, file_targets)
     reopened_targets = refresh_retryable_targets(file_targets)
     if reopened_targets:
@@ -492,6 +507,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         logger.info("Authorized %s existing lead row(s) from targets allowlist", authorized_rows)
     if reopened_targets:
         logger.info("Reopened %s cooled-down target row(s) for one retry", reopened_targets)
+
     domain_store.hydrate_from_leads(leads)
     knowledge.refresh(leads=leads)
 
@@ -507,12 +523,6 @@ def run_pipeline(args: argparse.Namespace) -> int:
     seen: set[str] = set()
     probes_used = 0
 
-    # YUMUSAK TUR BUTCESI (kok duzeltme 2026-10-14): auto_runner'in 600s
-    # hard-kill'i normal turda ASLA devreye girmez — pipeline kendi butcesini
-    # doldugunda kendini TEMIZ kapatir (leads diske, bundle imha, exit 0).
-    # Eski davranis: 24 lead'lik dilim 12-15 dk suruyordu → 600s'de SIGKILL
-    # → "0 onayli form + KESINTI" bildirimi (canli ariza). Hard-kill artik
-    # yalnizca GERCEK asilma icin son savunma.
     round_t0 = time.monotonic()
     soft_budget = max(
         60, int(getattr(config, "PIPELINE_RUN_TIMEOUT_SECONDS", 600) or 600) - 60
@@ -522,18 +532,18 @@ def run_pipeline(args: argparse.Namespace) -> int:
     def _soft_expired() -> bool:
         return submitting and time.monotonic() >= deadline_at
 
-    def _pending_slice(take: int) -> list[str]:
+    def _pending_slice(take: int, current_leads: list[dict[str, Any]]) -> list[str]:
         raw = domain_store.pending_rows(
             limit=min(250, take + len(seen) + 30),
             min_easy=int(getattr(config, "EASY_SCORE_MIN", 55) or 55),
             max_easy=int(getattr(config, "CHROMIUM_DIRECT_MIN", 65) or 65),
         )
         out: list[str] = []
-        known = {_url_key(item.get("url") or ""): item for item in load_leads(leads_path)}
+        known = {_url_key(item.get("url") or ""): item for item in current_leads}
         for row in raw:
             url = str(row.get("url") or "")
             key = _url_key(url)
-            if key in seen:
+            if not url or key in seen or _is_tr_url(url):
                 continue
             lead = known.get(key) or {}
             if lead.get("status") in DONE_STATUSES or lead.get("status") == "failed":
@@ -580,8 +590,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     while True:
         if _soft_expired():
             logger.info(
-                "Soft round budget %ss reached — clean stop before hard kill "
-                "(%s islenen, kuyruk bir sonraki tura devam)",
+                "Soft round budget %ss reached — clean stop before hard kill (%s islenen)",
                 soft_budget,
                 len(all_processed),
             )
@@ -613,15 +622,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 )
                 all_processed.extend(processed)
                 leads = load_leads(leads_path)
-                hit_cap = False
-                for item in processed:
-                    target_keys.add(_url_key(item.get("url") or ""))
-                    status = str(item.get("status") or "")
-                    if status in DONE_STATUSES or status in domain_store.TERMINAL:
-                        domain_store.mark(str(item.get("url") or ""), status)
-                    if status in {"queued_hourly_cap", "queued_daily_cap"}:
-                        hit_cap = True
-                if hit_cap:
+                if _mark_processed_items(processed, target_keys):
                     break
                 _, hour_n = knowledge.submit_counts(leads)
                 if hour_n >= cap_hourly:
@@ -649,15 +650,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 )
                 all_processed.extend(processed)
                 leads = load_leads(leads_path)
-                hit_cap = False
-                for item in processed:
-                    target_keys.add(_url_key(item.get("url") or ""))
-                    status = str(item.get("status") or "")
-                    if status in DONE_STATUSES or status in domain_store.TERMINAL:
-                        domain_store.mark(str(item.get("url") or ""), status)
-                    if status in {"queued_hourly_cap", "queued_daily_cap"}:
-                        hit_cap = True
-                if hit_cap:
+                if _mark_processed_items(processed, target_keys):
                     break
                 _, hour_n = knowledge.submit_counts(leads)
                 if hour_n >= cap_hourly:
@@ -694,20 +687,13 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 )
                 all_processed.extend(processed)
                 leads = load_leads(leads_path)
-                hit_cap = False
-                for item in processed:
-                    target_keys.add(_url_key(item.get("url") or ""))
-                    status = str(item.get("status") or "")
-                    if status in DONE_STATUSES or status in domain_store.TERMINAL:
-                        domain_store.mark(str(item.get("url") or ""), status)
-                    if status in {"queued_hourly_cap", "queued_daily_cap"}:
-                        hit_cap = True
-                if hit_cap:
+                if _mark_processed_items(processed, target_keys):
                     break
                 _, hour_n = knowledge.submit_counts(leads)
                 if hour_n >= cap_hourly:
                     break
                 continue
+
         if probes_used >= max_probes or http_left < 1:
             logger.info(
                 "Stop new probes — used %s/%s http_left=%s (%s) hour %s/%s",
@@ -719,8 +705,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 cap_hourly,
             )
             break
+
         take = min(probe_n, max_probes - probes_used, http_left)
-        pending = _pending_slice(take)
+        pending = _pending_slice(take, leads)
         if not pending:
             logger.info("Queue has no more unprocessed candidates that need HTTP")
             break
@@ -730,17 +717,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
         processed = _run_slice(pending)
         all_processed.extend(processed)
         leads = load_leads(leads_path)
-        hit_cap = False
-        for item in processed:
-            target_keys.add(_url_key(item.get("url") or ""))
-            status = str(item.get("status") or "")
-            if status in DONE_STATUSES or status in domain_store.TERMINAL:
-                domain_store.mark(str(item.get("url") or ""), status)
-            if status in {"queued_hourly_cap", "queued_daily_cap"}:
-                hit_cap = True
-        if not submitting:
-            break
-        if hit_cap:
+        hit_cap = _mark_processed_items(processed, target_keys)
+        if not submitting or hit_cap:
             break
         _, hour_n = knowledge.submit_counts(leads)
         if hour_n >= cap_hourly:
@@ -755,12 +733,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
 
 def _visit_budget(remain: int) -> int:
-    """Cap each pipeline run so auto_runner cycles every ~5–10 minutes."""
     slice_cap = int(getattr(config, "PIPELINE_SUBMIT_SLICE", 24) or 24)
     if remain <= 0:
         return 0
-    # Slice 24 + 16 headroom = up to 40 visits/run; at ~22% confirm rate this
-    # fills the 40/hour floor in ~2 runs while hourly/daily caps stay binding.
     return min(slice_cap * 2, remain * 2, slice_cap + 16)
 
 
@@ -776,7 +751,11 @@ def _run_browser_pipeline(
 ) -> list[dict[str, Any]]:
     min_easy = int(getattr(config, "EASY_SCORE_MIN", 55) or 55)
     jobs.sort(key=lambda row: -int(row.get("easy_score") or 0))
-    jobs = [job for job in jobs if int(job.get("easy_score") or 0) >= min_easy]
+    jobs = [
+        job
+        for job in jobs
+        if int(job.get("easy_score") or 0) >= min_easy and not _is_tr_url(str(job.get("url") or ""))
+    ]
     if submitting:
         _today_n, hour_n = knowledge.submit_counts(leads)
         remain = max(0, int(knowledge.hourly_cap()) - hour_n)
@@ -784,10 +763,7 @@ def _run_browser_pipeline(
         jobs = jobs[: min(_visit_budget(remain), slice_cap * 2)]
     else:
         jobs = jobs[: int(getattr(config, "CHROMIUM_BATCH", 40) or 40)]
-    # --- 100ms PRE-FLIGHT (rapor Aşama 1): Chromium öncesi hafif HTTP eleme -----
-    # %79'luk form barındırmayan/engelli küme burada düşer; ağır render yalnızca
-    # form_ok / js_dynamic hedeflere uygulanır. HTTP bütçesi yoksa dokunulmaz
-    # (fail-open) ve eski davranış aynen sürer.
+
     screened_out: list[dict[str, Any]] = []
     if jobs and int(getattr(config, "PREFLIGHT_BUDGET_MS", 0) or 0) > 0:
         try:
@@ -819,42 +795,44 @@ def _run_browser_pipeline(
                     "error": f"preflight:{verdict}",
                     "contact_form": {"found": False, "page_url": url, "fields": []},
                 }
-                # ÇİFT MOTOR: CAPTCHA/WAF engelli hedef ana akıştan düşer ama
-                # ARKA PLANDA captcha_queue'ya yazılır — lead kaybı sıfır.
                 if verdict in {"captcha", "waf"} and url:
                     try:
                         from nirvana.stealth_former import enqueue_captcha_target
 
                         enqueue_captcha_target(url, reason=f"preflight_{verdict}")
                         item["route_to"] = "captcha_queue"
-                    except Exception:  # noqa: BLE001 — kuyruk hatası hattı düşürmez
-                        logger.debug("captcha_queue enqueue failed for %s", url,
-                                     exc_info=True)
+                    except Exception:  # noqa: BLE001
+                        logger.debug("captcha_queue enqueue failed for %s", url, exc_info=True)
                 screened_out.append(item)
+                leads = upsert(leads, item)
                 try:
                     domain_store.mark(url, status, source="preflight")
-                except Exception:  # noqa: BLE001 — işaretleme hatası hattı durdurmaz
+                except Exception:  # noqa: BLE001
                     pass
+            if screened_out:
+                save_leads(leads_path, leads)
             logger.info("Pre-flight özeti: %s", pf_stats)
-        except Exception:  # noqa: BLE001 — pre-flight asla hattı düşürmez
+        except Exception:  # noqa: BLE001
             logger.warning("Pre-flight atlandı", exc_info=True)
 
     if not jobs:
         logger.info("No easy-score>=%s jobs left after pre-flight — Chromium skipped", min_easy)
         return screened_out
+
     urls = [str(job["url"]) for job in jobs]
     meta = {str(job["url"]): job for job in jobs}
     idx = [0]
     prefetch: dict[str, Any] = {"lead": None}
-    processed: list[dict[str, Any]] = []
+    processed: list[dict[str, Any]] = list(screened_out)
     daily_stop = False
     cap_daily = knowledge.daily_cap()
     cap_hourly = knowledge.hourly_cap()
+    recycle_every = max(1, int(os.getenv("BROWSER_RECYCLE_EVERY", "1") or "1"))
+    submits_on_bundle = 0
 
     with sync_playwright() as playwright:
 
         def _open_bundle() -> dict[str, Any]:
-            """Taze Chromium paketi (KULLAN-AT): her paket sıfırdan açılır."""
             chromium = browser.launch_browser(playwright, headless=headless)
             collect_ctx = browser.collect_context(chromium)
             collect_page = browser.new_page(collect_ctx)
@@ -869,51 +847,39 @@ def _run_browser_pipeline(
             }
 
         def _dispose_bundle(bundle: dict[str, Any] | None) -> None:
-            """KURAL 2 — KULLAN-AT: browser.close() + pkill + gc (fail-open).
-
-            Her form gönderim denemesinden sonra (başarılı ya da başarısız) tüm
-            Chromium süreçleri imha edilir: bellek taze kalır, zombi birikmez,
-            sunucu kilitlenmez. Reboot YOK — yalnızca bu paket imha edilir ve
-            bir sonraki lead taze tarayıcıyla devam eder.
-            """
             if not bundle:
                 return
-            for key in ("submit_page", "collect_page", "submit_ctx", "collect_ctx",
-                        "chromium"):
+            for key in ("submit_page", "collect_page", "submit_ctx", "collect_ctx", "chromium"):
                 target = bundle.get(key)
                 if target is None:
                     continue
                 try:
                     target.close()
-                except Exception:  # noqa: BLE001 — kapanış hatası hattı düşürmez
+                except Exception:  # noqa: BLE001
                     pass
             try:
                 browser.purge_chromium(include_driver=False)
-            except Exception:  # noqa: BLE001 — süpürme hatası hattı düşürmez
+            except Exception:  # noqa: BLE001
                 pass
             gc.collect()
 
         bundle: dict[str, Any] | None = _open_bundle()
         try:
             while (idx[0] < len(urls) or prefetch["lead"] is not None) and not daily_stop:
-                # KULLAN-AT paket kontrolü: tarayıcı yok/ölüyse artıkları süpür
-                # ve taze paket aç — hiçbir koşulda bekleme/soğuma YOK.
                 if bundle is None or not _chromium_alive(bundle):
                     _dispose_bundle(bundle)
                     bundle = _open_bundle()
+                    submits_on_bundle = 0
                 collect_page = bundle["collect_page"]
                 submit_page = bundle["submit_page"]
-                # YUMUSAK TUR BUTCESI: sonraki lead'e BASLAMADAN once sure
-                # kontrol edilir. Boylece tur, 600s hard-kill'e asla takilmaz;
-                # islenen lead'ler diske yazilir ve bundle finally ile imha
-                # edilir (temiz kapanis — "0 form + KESINTI" arizasi yok).
+
                 if deadline_at is not None and time.monotonic() >= deadline_at:
                     logger.info(
-                        "Soft round deadline reached — closing slice cleanly "
-                        "(%s islenen; kalan lead'ler siradaki tura)",
+                        "Soft round deadline reached — closing slice cleanly (%s islenen)",
                         len(processed),
                     )
                     return processed
+
                 if prefetch["lead"] is not None:
                     item = prefetch["lead"]
                     prefetch["lead"] = None
@@ -930,19 +896,19 @@ def _run_browser_pipeline(
                         item = optimized_payload.merge_into_lead(item)
 
                 leads = upsert(leads, item)
-                save_leads(leads_path, leads)
 
                 if item.get("status") in domain_store.DEAD_QUEUE or item.get("status") == "failed":
                     if item.get("status") == "failed":
                         item["status"] = collect_error_status(str(item.get("error") or "collect"))
                         leads = upsert(leads, item)
-                        save_leads(leads_path, leads)
+                    save_leads(leads_path, leads)
                     status = str(item.get("status") or "")
                     if status in domain_store.DEAD_QUEUE or status in domain_store.TERMINAL:
                         domain_store.mark(str(item.get("url") or ""), status, source="chromium-purge")
                     processed.append(item)
                     logger.info("Skip %s status=%s", item.get("url"), item.get("status"))
                     continue
+
                 form_ok = bool((item.get("contact_form") or {}).get("found")) and not item.get(
                     "captcha_detected"
                 )
@@ -952,7 +918,7 @@ def _run_browser_pipeline(
                     if item.get("status") != "skipped_captcha":
                         item = _skip_no_form(item)
                         leads = upsert(leads, item)
-                        save_leads(leads_path, leads)
+                    save_leads(leads_path, leads)
                     status = str(item.get("status") or "")
                     if status in domain_store.TERMINAL or status in domain_store.DEAD_QUEUE:
                         domain_store.mark(str(item.get("url") or ""), status, source="chromium-purge")
@@ -971,10 +937,9 @@ def _run_browser_pipeline(
                 save_leads(leads_path, leads)
                 processed.append(qualified)
 
-                if not submitting:
+                if not submitting or not eligible_for_submit(qualified, min_score):
                     continue
-                if not eligible_for_submit(qualified, min_score):
-                    continue
+
                 today_n, hour_n = knowledge.submit_counts(leads)
                 if today_n >= cap_daily:
                     logger.info("Daily submit cap %s reached — rest waits until tomorrow", cap_daily)
@@ -984,12 +949,13 @@ def _run_browser_pipeline(
                     daily_stop = True
                     continue
                 if hour_n >= cap_hourly:
-                    logger.info("Hourly submit cap %s reached — rest waits (~1h), not a dump", cap_hourly)
+                    logger.info("Hourly submit cap %s reached — rest waits (~1h)", cap_hourly)
                     qualified["status"] = "queued_hourly_cap"
                     leads = upsert(leads, qualified)
                     save_leads(leads_path, leads)
                     daily_stop = True
                     continue
+
                 allowed, pace_reason = pacing.can_submit(qualified)
                 if not allowed:
                     logger.info(
@@ -1006,30 +972,23 @@ def _run_browser_pipeline(
                     continue
 
                 waf = bool(qualified.get("waf_strict"))
-                # KURAL 3 — 30 sn duvar-saati: form_submitter iç guard'ları +
-                # _arm_hard_kill kesinleştirir. Prefetch de bu duvar-saatinin
-                # içinde bitmeli; kalan süre yetmiyorsa prefetch ATLANIR.
                 hard_s = float(getattr(config, "SUBMIT_HARD_TIMEOUT_SECONDS", 30.0) or 30.0)
                 wall0 = time.monotonic()
 
                 def during_delay() -> None:
                     left = hard_s - (time.monotonic() - wall0)
-                    if left < 20.0:
-                        return
-                    if idx[0] >= len(urls):
+                    if left < 20.0 or idx[0] >= len(urls):
                         return
                     nurl = urls[idx[0]]
                     idx[0] += 1
                     logger.info("Prefetch collect during WAF jitter: %s", nurl)
                     prefetch["lead"] = _collect_one(
-                        collect_page, nurl, meta.get(nurl) or {},
-                        timeout_ms=int(min(config.NAV_TIMEOUT_MS,
-                                           max(4_000, (left - 12.0) * 1000))),
+                        collect_page,
+                        nurl,
+                        meta.get(nurl) or {},
+                        timeout_ms=int(min(config.NAV_TIMEOUT_MS, max(4_000, (left - 12.0) * 1000))),
                     )
 
-                # Persist a short lease before entering Playwright. If the
-                # outer runner kills a hung site, the next cycle must not pick
-                # the same host again immediately and starve the whole batch.
                 domain_store.defer(
                     str(qualified.get("url") or ""),
                     reason="submit_in_progress_guard",
@@ -1046,47 +1005,48 @@ def _run_browser_pipeline(
                     )
                 finally:
                     arm["stop"].set()
+
                 if _hard_timeout_hit(arm, submitted):
-                    # KURAL 3 — KARANTINA: kilitlenen host 6 saat dokunulmaz;
-                    # motor sıradaki TAZE lead'e geçer. Bekleme/soğuma/reboot YOK.
                     submitted["hard_timeout"] = True
                     submitted["status"] = "skipped_submit_failed"
                     submitted["error"] = (
                         str(submitted.get("error") or "").strip() or "hard_timeout_30s"
                     )
                     quarantine_hard_timeout(str(qualified.get("url") or ""))
-                    logger.warning(
-                        "30s hard timeout → tarayıcı imha + karantina: %s",
-                        qualified.get("url"),
-                    )
+                    logger.warning("30s hard timeout → tarayıcı imha + karantina: %s", qualified.get("url"))
+
                 if str(submitted.get("status") or "") in {"failed", "skipped_submit_failed"}:
                     attempts = int(qualified.get("submit_attempts") or submitted.get("submit_attempts") or 0) + 1
                     submitted["submit_attempts"] = attempts
                     submitted["status"] = "skipped_submit_failed"
-                    logger.info("Drop submit %s after %s try (%s)", submitted.get("url"), attempts, str(submitted.get("error") or "")[:80])
+                    logger.info(
+                        "Drop submit %s after %s try (%s)",
+                        submitted.get("url"),
+                        attempts,
+                        str(submitted.get("error") or "")[:80],
+                    )
+
                 pacing.record_submit(submitted, status=str(submitted.get("status") or ""))
                 leads = upsert(leads, submitted)
                 save_leads(leads_path, leads)
                 processed.append(submitted)
-                # KURAL 2 — KULLAN-AT: gönderim denemesi bitti (başarılı/başarısız):
-                # tüm Chromium'lar browser.close() + pkill ile imha edilir; bir
-                # sonraki lead TAZE tarayıcıyla başlar. RAM asla şişmez.
-                _dispose_bundle(bundle)
-                bundle = None
-                gc.collect()
-                # VERİMSİZLİK KAPATI: hard-kill (30 sn) tetiklendiyse mevcut
-                # bundle ölmüş bir tarayıcı/sürücü referansı taşır. Aynı bundle
-                # üzerinden devam etmek, bir sonraki lead'i de aynı kilide
-                # yakalar ve hatta bütün turu 37 dk boyunca asılı tutar (canlı
-                # arıza 2026-10-05). Bu durumda döngü KENDİSİNİ SONLANDIRIR;
-                # dış koşucu (auto_runner) taze bir motor başlatır. Böylece tek
-                # bir takılı lead, günlük 400 formun tamamını götüremez.
+                submits_on_bundle += 1
+
                 if submitted.get("hard_timeout"):
+                    _dispose_bundle(bundle)
+                    bundle = None
+                    gc.collect()
                     logger.error(
-                        "Hard-kill sonrası tur sonlandırılıyor (%s) — taze motor "
-                        "akışa dönsün, kuyruk bekletmesin", qualified.get("url"),
+                        "Hard-kill sonrası tur sonlandırılıyor (%s) — taze motor akışa dönsün",
+                        qualified.get("url"),
                     )
                     return processed
+
+                if submits_on_bundle >= recycle_every:
+                    _dispose_bundle(bundle)
+                    bundle = None
+                    submits_on_bundle = 0
+                    gc.collect()
         finally:
             _dispose_bundle(bundle)
 
@@ -1101,7 +1061,6 @@ def _url_key(url: str) -> str:
 
 
 def _retry_map_fails(leads: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One-shot: give earlier 'could not map fields' hosts another try with the new filler."""
     flag = config.ROOT / ".reclaim_submit_map_v1"
     if flag.exists():
         return leads
@@ -1128,15 +1087,13 @@ def _retry_map_fails(leads: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 _TRANSIENT_SUBMIT_ERRORS = (
-    # Hicbir POST/DOM kaniti uretmeyen hatalar: host'a mesaj gitmedi -> retry guvenli.
-    "map any visible",              # Could not map any visible form fields
-    "No visible submit",            # No visible submit control found
-    "did not produce a form POST",  # Submit click did not produce a form POST/thanks
+    "map any visible",
+    "No visible submit",
+    "did not produce a form POST",
 )
 
 
 def _transient_retry_eligible(lead: dict[str, Any], *, now_ts: float, hours: float) -> bool:
-    """Retry hakki var mi: yalniz sinyalsiz hata, max 1 kez, 12s soguma sonrasi."""
     if str(lead.get("status") or "") != "skipped_submit_failed":
         return False
     err = str(lead.get("error") or "")
@@ -1157,13 +1114,6 @@ def _transient_retry_eligible(lead: dict[str, Any], *, now_ts: float, hours: flo
 
 
 def _retry_transient_submit_fails(leads: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Sinyalsiz submit fail'leri SOGUMA sonrasi TEK kez yeniden kuyruga al.
-
-    Guvenli sinir: yalnizca hicbir POST/nav/DOM kaniti olmayan hatalar (host'a
-    mesaj gitmedi), lead basina max 1 retry (``transient_requeues``), tur basina
-    ``SUBMIT_TRANSIENT_RETRY_MAX`` tavan. POST ureten/belirsiz hatalar (timeout,
-    DOM success) KAPSAM DISI — mukerrer mesaj riskini onler.
-    """
     max_n = int(getattr(config, "SUBMIT_TRANSIENT_RETRY_MAX", 120) or 0)
     hours = float(getattr(config, "SUBMIT_TRANSIENT_RETRY_HOURS", 12.0) or 12.0)
     if max_n <= 0 or hours < 0:
@@ -1279,8 +1229,6 @@ def main(argv: list[str] | None = None) -> int:
             pass
     args = parse_args(argv)
     try:
-        import os
-
         os.chdir(config.ROOT)
         return run_pipeline(args)
     except KeyboardInterrupt:
