@@ -153,7 +153,7 @@ def main() -> int:
     }
     Path(args.results_out).write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"[form-worker] submitted={len(submitted)} / total={len(leads)} -> {args.results_out}")
-    return 0
+    return code
 
 
 if __name__ == "__main__":
