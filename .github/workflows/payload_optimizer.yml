@@ -24,15 +24,19 @@ jobs:
       ORACLE_USER: ${{ secrets.ORACLE_USER }}
       ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
       INGEST_API_TOKEN: ${{ secrets.INGEST_API_TOKEN }}
+      OUTBOUND_EXCLUDE_REGION: "TR"
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 1
+
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+
       - name: Install
         run: pip install -q httpx python-dotenv
+
       - name: Build optimized payloads on GitHub runner
         run: |
           python scripts/payload_optimizer.py \
@@ -41,6 +45,7 @@ jobs:
             --workers 8 \
             --timeout 12 \
             --out optimized_batch.json
+
       - name: Push batch to Oracle ingest API (SSH localhost)
         shell: bash
         run: |
@@ -53,28 +58,28 @@ jobs:
             echo "Oracle secrets missing — batch stays in workflow artifact only"
             exit 0
           fi
+
           USER="${ORACLE_USER:-ubuntu}"
           mkdir -p ~/.ssh
+          trap 'rm -f ~/.ssh/oracle.key' EXIT
           printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/oracle.key
           chmod 600 ~/.ssh/oracle.key
           ssh-keyscan -T 8 -H "$ORACLE_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
-          scp -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
-            -o ConnectTimeout=12 -o BatchMode=yes \
-            optimized_batch.json "${USER}@${ORACLE_HOST}:/tmp/optimized_batch.json"
+
+          SSH_OPTS=(-i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o ConnectTimeout=12 -o BatchMode=yes)
+
+          scp "${SSH_OPTS[@]}" optimized_batch.json "${USER}@${ORACLE_HOST}:/tmp/optimized_batch.json"
 
           read_oracle_token() {
-            ssh -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
-              -o ConnectTimeout=12 -o BatchMode=yes \
-              "${USER}@${ORACLE_HOST}" \
-              "grep '^INGEST_API_TOKEN=' /opt/devsolve/.env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r' | tr -d '\"' | tr -d \"'\""
+            ssh "${SSH_OPTS[@]}" "${USER}@${ORACLE_HOST}" \
+              "grep '^INGEST_API_TOKEN=' /opt/devsolve/.env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r\"'"
           }
 
           push_ingest() {
             local token="$1"
-            ssh -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
-              -o ConnectTimeout=12 -o BatchMode=yes \
-              "${USER}@${ORACLE_HOST}" \
-              "curl -fsS -X POST http://127.0.0.1:8787/api/v1/ingest \
+            ssh "${SSH_OPTS[@]}" "${USER}@${ORACLE_HOST}" \
+              "curl -fsS --retry 3 --retry-delay 2 --retry-all-errors --max-time 25 \
+                -X POST http://127.0.0.1:8787/api/v1/ingest \
                 -H 'Authorization: Bearer ${token}' \
                 -H 'Content-Type: application/json' \
                 --data-binary @/tmp/optimized_batch.json"
@@ -94,48 +99,75 @@ jobs:
             exit 1
           fi
 
-          ssh -i ~/.ssh/oracle.key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes \
-            -o ConnectTimeout=12 -o BatchMode=yes \
-            "${USER}@${ORACLE_HOST}" \
-            "grep -q '^INGEST_API_TOKEN=' /opt/devsolve/.env && \
-              sed -i 's|^INGEST_API_TOKEN=.*|INGEST_API_TOKEN=${INGEST_API_TOKEN}|' /opt/devsolve/.env || \
-              printf '\nINGEST_API_TOKEN=${INGEST_API_TOKEN}\n' >> /opt/devsolve/.env; \
-             sudo systemctl restart devsolve-ingest.service"
+          # Özel karakterlerde kırılmadan .env güncelle + servis yeniden başlama beklemesi
+          printf '%s' "$INGEST_API_TOKEN" | ssh "${SSH_OPTS[@]}" "${USER}@${ORACLE_HOST}" \
+            "python3 -c '
+import sys
+from pathlib import Path
+tok = sys.stdin.read().strip()
+p = Path(\"/opt/devsolve/.env\")
+lines = p.read_text(encoding=\"utf-8\", errors=\"ignore\").splitlines() if p.exists() else []
+out, found = [], False
+for line in lines:
+    if line.startswith(\"INGEST_API_TOKEN=\"):
+        out.append(f\"INGEST_API_TOKEN={tok}\")
+        found = True
+    else:
+        out.append(line)
+if not found:
+    out.append(f\"INGEST_API_TOKEN={tok}\")
+p.write_text(\"\\n\".join(out) + \"\\n\", encoding=\"utf-8\")
+' && sudo systemctl restart devsolve-ingest.service && sleep 2"
 
           push_ingest "${INGEST_API_TOKEN}"
           echo "Ingest OK after syncing GitHub secret to Oracle"
+
       - name: Upload optimizer artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: optimized-batch
           path: optimized_batch.json
           if-no-files-found: warn
-          # Kaynak/disk korumasi: artefakt 3 gun sonra otomatik silinir (500 MB tavan).
           retention-days: 3
+
       - name: Wake discovery-pipeline if stale
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          dispatch_with_retry() {
+            local wf="$1"
+            for attempt in 1 2 3; do
+              if gh workflow run "$wf" --ref "${GITHUB_REF_NAME}"; then
+                return 0
+              fi
+              echo "Retry ${attempt}/3 for ${wf}..."
+              sleep $((attempt * 3))
+            done
+            echo "Warning: could not dispatch ${wf} after 3 attempts"
+            return 0
+          }
+
           running="$(
             gh run list --workflow discovery-pipeline.yml --json status \
-              --jq '[.[] | select(.status == "in_progress" or .status == "queued")] | length'
+              --jq '[.[] | select(.status == "in_progress" or .status == "queued")] | length' || echo "0"
           )"
-          if [ "$running" -gt 0 ]; then
+          if [ "${running:-0}" -gt 0 ]; then
             echo "discovery-pipeline already active"
             exit 0
           fi
           last_iso="$(
             gh run list --workflow discovery-pipeline.yml --limit 1 --json createdAt \
-              --jq '.[0].createdAt // empty'
+              --jq '.[0].createdAt // empty' || echo ""
           )"
           if [ -z "$last_iso" ]; then
-            gh workflow run discovery-pipeline.yml --ref "${GITHUB_REF_NAME}"
+            dispatch_with_retry discovery-pipeline.yml
             exit 0
           fi
           age=$(( $(date -u +%s) - $(date -u -d "$last_iso" +%s) ))
           echo "discovery-pipeline last run ${age}s ago"
           if [ "$age" -gt 660 ]; then
-            gh workflow run discovery-pipeline.yml --ref "${GITHUB_REF_NAME}"
+            dispatch_with_retry discovery-pipeline.yml
           fi
