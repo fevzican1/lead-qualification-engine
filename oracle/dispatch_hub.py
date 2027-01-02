@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -25,6 +27,8 @@ STATE = (Path(os.getenv("NIRVANA_STATE_DIR", "/opt/devsolve/nirvana/state"))
          / "dispatch_state.json")
 ENV_PATH = Path(os.getenv("NIRVANA_ENV", "/opt/devsolve/.env"))
 WARN_EVERY_S = 24 * 3600
+DISPATCH_MAX_ATTEMPTS = 5
+TRANSIENT_HTTP_STATUSES = {429, 500, 502, 503, 504}
 
 # Oracle'dan yönetilen tüm GitHub modülleri (workflow dosyası -> min aralık sn).
 # GitHub cron'ları yedek olarak aynı ritimde çalışır — çakışma concurrency kilidiyle önlenir.
@@ -82,7 +86,7 @@ def _read_env() -> dict[str, str]:
 
 
 def _token() -> str:
-    for key in ("GITHUB_DISPATCH_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "INGEST_API_TOKEN"):
+    for key in ("GITHUB_DISPATCH_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"):
         val = (os.getenv(key) or "").strip()
         if val and val != "null":
             return val
@@ -123,16 +127,30 @@ def _telegram(msg: str) -> None:
 
 
 def _dispatch_one(workflow: str, token: str) -> dict[str, object]:
+    ref = (os.getenv("GITHUB_DISPATCH_REF") or "main").strip()
+    if not ref:
+        raise ValueError("GITHUB_DISPATCH_REF must not be empty")
     req = urllib.request.Request(
         f"https://api.github.com/repos/{REPO}/actions/workflows/{workflow}/dispatches",
-        data=json.dumps({"ref": "master"}).encode("utf-8"),
+        data=json.dumps({"ref": ref}).encode("utf-8"),
         headers={"Authorization": f"Bearer {token}",
+                 "Content-Type": "application/json",
                  "Accept": "application/vnd.github+json",
                  "User-Agent": "nirvana-dispatch-hub",
                  "X-GitHub-Api-Version": "2022-11-28"},
         method="POST")
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        return {"status": resp.status}
+    for attempt in range(DISPATCH_MAX_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return {"status": resp.status}
+        except urllib.error.HTTPError as exc:
+            if exc.code not in TRANSIENT_HTTP_STATUSES or attempt == DISPATCH_MAX_ATTEMPTS - 1:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+            if attempt == DISPATCH_MAX_ATTEMPTS - 1:
+                raise
+        time.sleep(min(2**attempt, 8) + random.uniform(0, 0.5))
+    raise RuntimeError(f"GitHub dispatch failed after {DISPATCH_MAX_ATTEMPTS} attempts")
 
 
 def run_hub(*, force: bool = False) -> dict[str, object]:
